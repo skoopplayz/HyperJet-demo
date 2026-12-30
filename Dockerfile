@@ -45,7 +45,6 @@ COPY --from=source /tmp/hyperjet/apps/web/package.json ./package.json
 COPY --from=source /tmp/hyperjet/apps/web/package-lock.json ./package-lock.json
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY --from=source /tmp/hyperjet/apps/web/ ./
-COPY hyperjet-logo.png ./public/hyperjet-logo.png
 COPY overlay/apps/web/public/ ./public/
 COPY overlay/patch-shell.mjs /tmp/patch-shell.mjs
 RUN node /tmp/patch-shell.mjs ./public/index.js \
