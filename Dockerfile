@@ -17,7 +17,7 @@
 #      epoxy-server, the suggestions API, and an optional VPN tunnel inside.
 
 ARG HYPERJET_REPO=https://github.com/skoopplayz/HyperJet
-ARG HYPERJET_REF=b9a407e35c0943ac66827bd30deb1c51b22cde04
+ARG HYPERJET_REF=7e7bcaf856888023970c2cc8ba6b15cfc13568d8
 ARG WIREPROXY_VERSION=v1.1.3
 ARG WGCF_VERSION=v2.3.1
 
