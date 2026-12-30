@@ -444,7 +444,7 @@ summary,
 @media (max-width: 700px) {
 	.chrome-row {
 		min-height: 56px;
-		padding: 6px;
+		padding: 6px max(6px, env(safe-area-inset-right)) 6px max(6px, env(safe-area-inset-left));
 		gap: 2px;
 	}
 
@@ -477,12 +477,13 @@ summary,
 	}
 
 	.address-go {
-		width: 34px;
-		height: 34px;
+		width: 36px;
+		height: 36px;
 	}
 
 	.start-page {
-		padding: 16px clamp(14px, 5vw, 22px);
+		padding: 16px max(clamp(14px, 5vw, 22px), env(safe-area-inset-right))
+			calc(16px + env(safe-area-inset-bottom)) max(clamp(14px, 5vw, 22px), env(safe-area-inset-left));
 	}
 
 	.start-inner {
@@ -519,8 +520,8 @@ summary,
 
 	.assist-chip,
 	.info-chip {
-		height: 32px;
-		padding: 0 10px;
+		height: 36px;
+		padding: 0 11px;
 		font-size: 12px;
 	}
 
@@ -550,8 +551,10 @@ summary,
 		right: 0;
 		bottom: 0;
 		width: 100%;
+		max-height: 88vh;
 		max-height: 88dvh;
-		padding: 4px 18px calc(24px + env(safe-area-inset-bottom));
+		padding: 4px max(18px, env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom))
+			max(18px, env(safe-area-inset-left));
 		border-radius: 24px 24px 0 0;
 		border-left: 0;
 		border-right: 0;
@@ -628,7 +631,8 @@ summary,
 	}
 
 	.vpn-textarea {
-		font-size: 13px;
+		font-size: 16px;
+		line-height: 1.45;
 	}
 
 	.doc-card {
