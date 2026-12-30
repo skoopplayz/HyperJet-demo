@@ -4,7 +4,9 @@
 	"use strict";
 
 	const MAX_ITEMS = 8;
-	const DEBOUNCE_MS = 160;
+	const DEBOUNCE_MS = 200;
+	const SUGGEST_CACHE_MS = 5 * 60 * 1000;
+	const suggestionCache = new Map();
 	const VPN_STORAGE_KEY = "hyperjet:vpn:config";
 	const VPN_NAME_KEY = "hyperjet:vpn:name";
 	let savedVpnPromptShown = false;
@@ -162,11 +164,15 @@
 				arrow.textContent = "north_west";
 
 				button.append(icon, label, arrow);
-				button.addEventListener("mouseenter", () => {
+				button.addEventListener("pointerenter", (event) => {
+					if (event.pointerType !== "mouse") return;
 					activeIndex = index;
 					updateActive();
 				});
-				button.addEventListener("mousedown", (event) => event.preventDefault());
+				button.addEventListener("pointerdown", (event) => {
+					// Keep focus in the input for mouse clicks only; touch needs the default tap.
+					if (event.pointerType === "mouse") event.preventDefault();
+				});
 				button.addEventListener("click", () => choose(suggestion));
 				list.append(button);
 			});
@@ -186,6 +192,12 @@
 			if (requestController) requestController.abort();
 			requestController = new AbortController();
 			const controller = requestController;
+			const cacheKey = query.toLowerCase();
+			const cached = suggestionCache.get(cacheKey);
+			if (cached && Date.now() - cached.at < SUGGEST_CACHE_MS) {
+				if (input.value.trim() === query) renderSuggestions(query, cached.list);
+				return;
+			}
 			renderMessage("search", "Searching DuckDuckGo…", true);
 			setExpanded(true);
 			try {
@@ -197,7 +209,10 @@
 				const data = await response.json();
 				if (controller.signal.aborted) return;
 				if (input.value.trim() !== query) return;
-				renderSuggestions(query, Array.isArray(data.suggestions) ? data.suggestions : []);
+				const list = Array.isArray(data.suggestions) ? data.suggestions : [];
+				if (suggestionCache.size > 200) suggestionCache.clear();
+				suggestionCache.set(cacheKey, { at: Date.now(), list });
+				renderSuggestions(query, list);
 			} catch (err) {
 				if (err && err.name === "AbortError") return;
 				if (input.value.trim() !== query) return;
@@ -279,6 +294,12 @@
 		window.addEventListener("resize", () => {
 			if (open) fitContainer();
 		});
+		if (window.visualViewport) {
+			// The mobile keyboard shrinks the visual viewport, not the layout viewport.
+			window.visualViewport.addEventListener("resize", () => {
+				if (open) fitContainer();
+			});
+		}
 
 		return { close };
 	}
@@ -559,6 +580,51 @@
 		}
 	}
 
+	function wireSheetSwipe() {
+		const panel = document.getElementById("settings-panel");
+		if (!panel) return;
+		let startY = 0;
+		let startTime = 0;
+		let dragging = false;
+		let delta = 0;
+
+		const onStart = (event) => {
+			if (!window.matchMedia("(max-width: 700px)").matches) return;
+			if (!event.target.closest(".panel-grip, .panel-header")) return;
+			if (event.target.closest("button, a, input, select, textarea")) return;
+			dragging = true;
+			startY = event.touches[0].clientY;
+			startTime = Date.now();
+			delta = 0;
+			panel.classList.add("swiping");
+			panel.style.transition = "none";
+		};
+
+		const onMove = (event) => {
+			if (!dragging) return;
+			delta = Math.max(0, event.touches[0].clientY - startY);
+			panel.style.transform = `translateY(${delta}px)`;
+			if (delta > 6) event.preventDefault();
+		};
+
+		const onEnd = () => {
+			if (!dragging) return;
+			dragging = false;
+			panel.classList.remove("swiping");
+			panel.style.transition = "";
+			panel.style.transform = "";
+			if (delta > 90 || (delta > 40 && Date.now() - startTime < 250)) {
+				const closeButton = document.getElementById("settings-close");
+				if (closeButton) closeButton.click();
+			}
+		};
+
+		panel.addEventListener("touchstart", onStart, { passive: true });
+		panel.addEventListener("touchmove", onMove, { passive: false });
+		panel.addEventListener("touchend", onEnd);
+		panel.addEventListener("touchcancel", onEnd);
+	}
+
 	function init() {
 		createSuggestionController({
 			input: document.getElementById("start-address"),
@@ -585,6 +651,7 @@
 			});
 		}
 		wireVpnForm();
+		wireSheetSwipe();
 		refreshEgress();
 		window.setInterval(() => {
 			if (!document.hidden) refreshEgress();
