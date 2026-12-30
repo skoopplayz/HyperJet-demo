@@ -170,8 +170,19 @@ async function handleRequest(event) {
 		const produce = () => produceResponse(event, ctx);
 		const plan = planRequest(request, ctx);
 		try {
-			if (edge && plan) return await edge.fetchAndCache(event, plan, produce);
-			return await produce();
+			const response = edge && plan ? await edge.fetchAndCache(event, plan, produce) : await produce();
+			if (
+				ctx.destination === "document" &&
+				response.status >= 500 &&
+				(await response.clone().text().then(isTlsNameError).catch(() => false))
+			) {
+				const fallback = alternateHttpPageRequest(event, ctx);
+				if (fallback) {
+					console.warn("[hyperjet] HTTPS hostname rejected, retrying over HTTP:", ctx.targetUrl);
+					return await fetch(fallback);
+				}
+			}
+			return response;
 		} catch (err) {
 			if (ctx.destination !== "document" || !isTlsNameError(err)) throw err;
 			const fallback = alternateHttpPageRequest(event, ctx);
