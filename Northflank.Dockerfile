@@ -48,7 +48,6 @@ COPY --from=source /tmp/hyperjet/apps/web/ ./
 COPY overlay/apps/web/public/ ./public/
 COPY hyperjet.png ./public/hyperjet.png
 COPY favicon.png ./public/favicon.png
-COPY hyperjet-grey-bg.png ./public/hyperjet-grey-bg.png
 COPY overlay/patch-shell.mjs /tmp/patch-shell.mjs
 RUN node /tmp/patch-shell.mjs ./public/index.js \
 	&& npm run prepare:scramjet

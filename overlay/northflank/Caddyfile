@@ -18,7 +18,7 @@
 
 	# Long-lived cache for icons, the logo, and versioned engine bundles.
 	# header_down replaces the app default instead of appending to it.
-	@staticAssets path /favicon.png /hyperjet.png /hyperjet-grey-bg.png /hyperjet-mark.svg /manifest.webmanifest
+	@staticAssets path /favicon.png /hyperjet.png /hyperjet-mark.svg /manifest.webmanifest
 	@vendorAssets path /scram/* /epoxy/* /baremux/*
 
 	header {
