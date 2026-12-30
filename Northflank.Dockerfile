@@ -33,9 +33,10 @@ RUN mkdir -p /tmp/hyperjet \
 
 FROM rust:1-bookworm AS epoxy-builder
 WORKDIR /src
-COPY --from=source /tmp/hyperjet/services/epoxy-tls/Cargo.toml services/epoxy-tls/Cargo.lock ./
-COPY --from=source /tmp/hyperjet/services/epoxy-tls/server ./server
-COPY --from=source /tmp/hyperjet/services/epoxy-tls/wisp ./wisp
+COPY --from=source /tmp/hyperjet/services/epoxy-tls/Cargo.toml /src/Cargo.toml
+COPY --from=source /tmp/hyperjet/services/epoxy-tls/Cargo.lock /src/Cargo.lock
+COPY --from=source /tmp/hyperjet/services/epoxy-tls/server /src/server
+COPY --from=source /tmp/hyperjet/services/epoxy-tls/wisp /src/wisp
 RUN cargo build --release --locked -p epoxy-server
 
 FROM node:24-bookworm-slim AS web-builder
