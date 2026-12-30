@@ -14,11 +14,13 @@ pinned commit and copies the Material UI files from `overlay/` into
   Scramjet, and serves everything behind Caddy on Render's `$PORT`.
 - `render.yaml` — Render Blueprint for a free Docker web service named
   `hyperjet-demo`.
+- `hyperjet-logo.png` — the blue HyperJet sticker logo, copied into
+  `apps/web/public/hyperjet-logo.png` during the Docker build and shown on the
+  start page.
 - `overlay/apps/web/public/` — Material UI front-end files:
   - `index.html` — Material 3 layout with Roboto and Material Symbols Rounded.
     The top-left brand icon is removed; navigation starts with the Back button.
   - `index.css` — Material 3 light/dark tokens, search bars, buttons, side sheet.
-  - `hyperjet-logo.svg` — HyperJet sticker logo shown on the start page.
   - `hyperjet-mark.svg` — favicon.
 - `overlay/patch-shell.mjs` — removes the top-left brand icon code from the
   upstream `index.js` and keeps the Material Symbols icon on the Compatibility
@@ -99,8 +101,8 @@ the overlay into a clone of `HyperJet`:
 ```sh
 git clone https://github.com/skoopplayz/HyperJet.git
 cp overlay/apps/web/public/index.html overlay/apps/web/public/index.css \
-   overlay/apps/web/public/hyperjet-logo.svg overlay/apps/web/public/hyperjet-mark.svg \
-   HyperJet/apps/web/public/
+   overlay/apps/web/public/hyperjet-mark.svg HyperJet/apps/web/public/
+cp hyperjet-logo.png HyperJet/apps/web/public/hyperjet-logo.png
 node overlay/patch-shell.mjs HyperJet/apps/web/public/index.js
 cd HyperJet/apps/web
 npm ci
