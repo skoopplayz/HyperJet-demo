@@ -16,7 +16,15 @@
 		<link
 			href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Text:wght@400;500;700&family=Material+Icons+Round&display=swap"
 			rel="stylesheet"
+			media="print"
+			onload="this.media='all'"
 		/>
+		<noscript>
+			<link
+				href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Text:wght@400;500;700&family=Material+Icons+Round&display=swap"
+				rel="stylesheet"
+			/>
+		</noscript>
 		<script>
 			(function () {
 				try {
@@ -32,12 +40,8 @@
 			})();
 		</script>
 
-		<!-- Early Hints from Caddy advertise these before the HTML is parsed. -->
-		<link rel="preload" href="/scram/scramjet.all.js" as="script" />
-		<link rel="preload" href="/scram/scramjet.wasm.wasm" as="fetch" crossorigin />
-		<link rel="modulepreload" href="/epoxy/index.mjs" />
-		<link rel="preload" href="/baremux/index.js" as="script" />
-
+		<!-- Proxy engine files load lazily after the start page paints, so slow
+		     mobile links are not busy with ~2.5 MB of preloads on first view. -->
 		<link rel="stylesheet" href="/index.css" />
 		<link rel="stylesheet" href="/hyperjet-demo.css" />
 		<script src="/config.js"></script>
@@ -128,7 +132,7 @@
 
 				<div class="start-inner">
 					<div class="logo-wrap">
-						<img src="/hyperjet-logo.png" alt="HyperJet — a fast &amp; friendly web proxy" class="start-logo" width="300" height="154" />
+						<img src="/hyperjet-logo.png" alt="HyperJet — a fast &amp; friendly web proxy" class="start-logo" width="300" height="154" decoding="async" fetchpriority="high" />
 					</div>
 
 					<div class="start-search-wrap">
