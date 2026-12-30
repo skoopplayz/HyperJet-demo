@@ -6,12 +6,15 @@
 //    with browser navigation buttons and has no HyperJet icon on the left.
 // 2. Keep the Material Icons Round icon when the Compatibility Mode link text
 //    is rendered from config.js.
+//
+// The patch is idempotent: an already patched index.js (shipped in overlay)
+// passes through unchanged.
 
 import fs from "node:fs";
 
 const target = process.argv[2];
 if (!target) {
-	console.error("usage: node overlay/patch-shell.mjs <path/to/index.js>");
+	console.error("usage: node overlay/patch-shell.mjs <path/to/apps/web/public/index.js>");
 	process.exit(1);
 }
 
@@ -22,12 +25,14 @@ const removeLines = [
 	'brandHome.addEventListener("click", showStartPage);\n',
 ];
 
+const alreadyPatched = js.includes('compatIcon.textContent = "open_in_new"');
 for (const line of removeLines) {
-	if (!js.includes(line)) {
+	if (js.includes(line)) {
+		js = js.replace(line, "");
+	} else if (!alreadyPatched) {
 		console.error("[hyperjet-demo] expected upstream line was not found: " + line.trim());
 		process.exit(1);
 	}
-	js = js.replace(line, "");
 }
 
 const oldCompat = [
