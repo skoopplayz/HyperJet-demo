@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-theme-pref="system">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>HyperJet</title>
+		<link rel="icon" type="image/svg+xml" href="/hyperjet-mark.svg" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0&display=block"
+			rel="stylesheet"
+		/>
+		<script>
+			(function () {
+				try {
+					var pref = localStorage.getItem("hyperjet:theme") || "system";
+					var dark =
+						pref === "dark" ||
+						(pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+					document.documentElement.dataset.theme = dark ? "dark" : "light";
+					document.documentElement.dataset.themePref = pref;
+				} catch (err) {
+					document.documentElement.dataset.theme = "light";
+				}
+			})();
+		</script>
+
+		<!-- Early Hints from Caddy advertise these before the HTML is parsed. -->
+		<link rel="preload" href="/scram/scramjet.all.js" as="script" />
+		<link rel="preload" href="/scram/scramjet.wasm.wasm" as="fetch" crossorigin />
+		<link rel="modulepreload" href="/epoxy/index.mjs" />
+		<link rel="preload" href="/baremux/index.js" as="script" />
+
+		<link rel="stylesheet" href="/index.css" />
+		<script src="/config.js"></script>
+		<script src="/scram/scramjet.all.js"></script>
+		<script src="/baremux/index.js"></script>
+		<script src="/hyperjet/rewrite-pool.js" defer></script>
+		<script src="/rewrite-host.js" defer></script>
+		<script src="/search.js" defer></script>
+		<script src="/register-sw.js" defer></script>
+		<script src="/index.js" defer></script>
+		<script src="/prefetch.js" defer></script>
+	</head>
+
+	<body>
+		<div id="app">
+			<header class="browser-bar">
+				<div class="chrome-row">
+					<nav class="nav-group" aria-label="Browser navigation">
+						<button type="button" id="nav-back" class="icon-button nav-button" title="Back" aria-label="Back" disabled>
+							<span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+						</button>
+						<button type="button" id="nav-forward" class="icon-button nav-button" title="Forward" aria-label="Forward" disabled>
+							<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+						</button>
+						<button type="button" id="nav-reload" class="icon-button nav-button" title="Reload" aria-label="Reload" disabled>
+							<span class="material-symbols-rounded" aria-hidden="true">refresh</span>
+						</button>
+						<button type="button" id="nav-home" class="icon-button nav-button" title="Start page" aria-label="Start page">
+							<span class="material-symbols-rounded" aria-hidden="true">home</span>
+						</button>
+					</nav>
+
+					<form id="sj-form" class="address-form" autocomplete="off">
+						<span class="address-icon" aria-hidden="true">
+							<span class="material-symbols-rounded">search</span>
+						</span>
+						<label class="sr-only" for="sj-address">Address or search query</label>
+						<input id="sj-address" type="text" placeholder="Search or enter address" spellcheck="false" />
+						<button type="submit" class="address-go" title="Go" aria-label="Go">
+							<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+						</button>
+					</form>
+
+					<div class="chrome-actions">
+						<button type="button" id="theme-toggle" class="icon-button" title="Toggle dark mode" aria-label="Toggle dark mode">
+							<span class="material-symbols-rounded icon-moon" aria-hidden="true">dark_mode</span>
+							<span class="material-symbols-rounded icon-sun" aria-hidden="true">light_mode</span>
+						</button>
+						<button type="button" id="settings-button" class="icon-button" title="Settings" aria-label="Open settings">
+							<span class="material-symbols-rounded" aria-hidden="true">tune</span>
+						</button>
+					</div>
+				</div>
+
+				<div id="challenge-bar" class="challenge-bar" role="status" hidden>
+					<span class="material-symbols-rounded challenge-icon" aria-hidden="true">warning</span>
+					<span id="challenge-text" class="challenge-text"></span>
+					<a id="challenge-compat" class="bar-button primary" href="/compat/" target="_blank" rel="noopener">Open Compatibility Mode</a>
+					<button type="button" id="challenge-copy" class="bar-button">Copy link</button>
+					<button type="button" id="challenge-dismiss" class="bar-button">Dismiss</button>
+				</div>
+			</header>
+
+			<main id="start-page" class="start-page">
+				<div class="start-inner">
+					<img src="/hyperjet-logo.svg" alt="HyperJet — a fast &amp; friendly web proxy" class="start-logo" />
+
+					<form id="start-form" class="start-search" autocomplete="off">
+						<span class="address-icon" aria-hidden="true">
+							<span class="material-symbols-rounded">search</span>
+						</span>
+						<label class="sr-only" for="start-address">Search or enter a web address</label>
+						<input id="start-address" type="text" placeholder="Search with DuckDuckGo or type a URL" spellcheck="false" />
+						<button type="submit" title="Search" aria-label="Search">
+							<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+						</button>
+					</form>
+
+					<p id="sj-error" class="error" role="alert"></p>
+					<pre id="sj-error-code" class="error-code"></pre>
+				</div>
+			</main>
+
+			<section id="session-shell" class="session-shell" hidden aria-label="Browser viewport">
+				<iframe id="sj-frame" class="session-frame" title="HyperJet browser view"></iframe>
+			</section>
+
+			<div id="settings-backdrop" class="settings-backdrop" hidden></div>
+			<aside id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings" hidden>
+				<div class="panel-header">
+					<h2>Settings</h2>
+					<button type="button" id="settings-close" class="icon-button panel-close" aria-label="Close settings" title="Close settings">
+						<span class="material-symbols-rounded" aria-hidden="true">close</span>
+					</button>
+				</div>
+
+				<section class="settings-section">
+					<h3>Appearance</h3>
+					<p class="settings-label">Theme</p>
+					<div class="segmented" role="radiogroup" aria-label="Theme">
+						<button type="button" class="segment" data-theme-choice="system" role="radio" aria-checked="false">System</button>
+						<button type="button" class="segment" data-theme-choice="light" role="radio" aria-checked="false">Light</button>
+						<button type="button" class="segment" data-theme-choice="dark" role="radio" aria-checked="false">Dark</button>
+					</div>
+					<p class="settings-note">System follows your device setting. Your choice is saved in this browser.</p>
+				</section>
+
+				<section class="settings-section">
+					<h3>Search</h3>
+					<label class="settings-label" for="search-engine">Default search engine</label>
+					<select id="search-engine" class="settings-select"></select>
+					<p class="settings-note">Used when you type words instead of a web address.</p>
+				</section>
+
+				<section class="settings-section">
+					<h3>Edge cache</h3>
+					<div class="setting-row">
+						<p id="cache-stats" class="settings-note">Open settings to load cache status.</p>
+						<div class="button-row">
+							<button type="button" id="cache-refresh" class="panel-button tonal">
+								<span class="material-symbols-rounded" aria-hidden="true">refresh</span>Refresh
+							</button>
+							<button type="button" id="cache-clear" class="panel-button outlined">
+								<span class="material-symbols-rounded" aria-hidden="true">delete</span>Clear
+							</button>
+						</div>
+					</div>
+					<p class="settings-note">Stores fingerprinted scripts and long-lived images on this device.</p>
+				</section>
+
+				<section class="settings-section">
+					<h3>Compatibility &amp; CAPTCHA</h3>
+					<p class="settings-note">
+						Cloudflare Turnstile, reCAPTCHA, and hCaptcha checks can fail inside a proxy page.
+						Compatibility Mode opens a real Chromium desktop through your SOCKS5 egress so you can
+						complete the check yourself. It needs the optional compat profile and a residential
+						SOCKS5 proxy.
+					</p>
+					<p class="settings-note">
+						<b>HyperJet on Render</b> runs only the proxy shell with direct egress. It cannot run the
+						compatibility desktop.
+					</p>
+					<a id="settings-compat-link" class="panel-button primary" href="/compat/" target="_blank" rel="noopener">
+						<span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>Open Compatibility Mode
+					</a>
+				</section>
+
+				<section class="settings-section">
+					<h3>Status</h3>
+					<p id="settings-isolation" class="settings-note">Isolation: checking</p>
+					<p class="settings-note">Rewriter workers: <span id="settings-workers">3</span></p>
+					<p class="settings-note">IP masking: traffic leaves through your SOCKS5 exit IP when configured; otherwise it uses the host IP directly.</p>
+				</section>
+			</aside>
+		</div>
+	</body>
+</html>
