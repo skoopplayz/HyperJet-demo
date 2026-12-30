@@ -2,7 +2,7 @@
 	"apiVersion": "v1.2",
 	"arguments": {
 		"PROJECT_NAME": "HyperJet Demo",
-		"SERVICE_PLAN": "nf-compute-100-1",
+		"SERVICE_PLAN": "nf-compute-10",
 		"VPN_PROFILE": "direct",
 		"MULLVAD_WG_CONF_B64": "",
 		"WARP_LICENSE_KEY": "",
