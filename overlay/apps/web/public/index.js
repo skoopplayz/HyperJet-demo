@@ -32,6 +32,8 @@ const challengeCopy = document.getElementById("challenge-copy");
 const challengeDismiss = document.getElementById("challenge-dismiss");
 const themeChoices = [...document.querySelectorAll("[data-theme-choice]")];
 const iframe = document.getElementById("sj-frame");
+const pageProgress = document.getElementById("page-progress");
+const challengeRetry = document.getElementById("challenge-retry");
 
 const { ScramjetController } = $scramjetLoadController();
 const scramjet = new ScramjetController({
@@ -59,12 +61,17 @@ let historyIndex = -1;
 let dismissedChallengeFor = null;
 let statsRequestId = 0;
 let clearRequestId = 0;
+let loadTimer = 0;
+let loadedTarget = "";
+let retriedTarget = "";
+let loadNotice = null;
 
 function wispUrl() {
 	return (location.protocol === "https:" ? "wss" : "ws") + "://" + location.host + CFG.proxy.wispUrl;
 }
 
-async function ensureTransport() {
+async function ensureTransport(preferFresh = false) {
+	if (preferFresh) transportPromise = null;
 	if (!transportPromise) {
 		transportPromise = (async () => {
 			const transportPath = CFG.proxy.transportUrl;
@@ -86,6 +93,71 @@ async function ensureTransport() {
 		});
 	}
 	return transportPromise;
+}
+
+function setPageLoading(active) {
+	if (pageProgress) pageProgress.hidden = !active;
+}
+
+function showLoadNotice(target, message) {
+	loadNotice = { target, message };
+	challengeBar.dataset.challengeType = "load";
+	challengeText.textContent = message;
+	challengeRetry.hidden = false;
+	challengeBar.hidden = false;
+	setPageLoading(false);
+}
+
+function checkBlankPage(target) {
+	if (target !== currentTarget || sessionShell.hidden) return;
+	if (loadedTarget !== target) return;
+	let doc;
+	try {
+		doc = iframe.contentDocument;
+	} catch {
+		return;
+	}
+	if (!doc) return;
+	const title = (doc.title || "").trim();
+	const text = (doc.body?.innerText || "").trim();
+	const children = doc.body ? doc.body.children.length : 0;
+	if (title.length > 0 || text.length > 0 || children > 0) return;
+	showLoadNotice(
+		target,
+		"This page returned an empty response. The site may be blocking the proxy or limiting requests. Tap Try again."
+	);
+}
+
+function retryNavigationOnce(target) {
+	if (retriedTarget !== target) {
+		retriedTarget = target;
+		setPageLoading(true);
+		ensureTransport(true)
+			.then(() => {
+				if (currentTarget !== target || !frame || sessionShell.hidden) return;
+				loadedTarget = "";
+				armLoadWatchdog(target);
+				frame.go(target);
+			})
+			.catch(() => {
+				showLoadNotice(target, "This page did not load. Check your connection and tap Try again.");
+			});
+		return;
+	}
+	showLoadNotice(
+		target,
+		"This page did not load in time. The site may be slow or blocking the proxy. Tap Try again."
+	);
+}
+
+function armLoadWatchdog(target) {
+	clearTimeout(loadTimer);
+	loadedTarget = "";
+	loadTimer = setTimeout(() => {
+		if (currentTarget === target && loadedTarget !== target && !sessionShell.hidden) {
+			retryNavigationOnce(target);
+		}
+	}, 25000);
 }
 
 function showError(message, err) {
@@ -154,6 +226,10 @@ function showStartPage() {
 	startPage.hidden = false;
 	document.body.classList.remove("session-open");
 	currentTarget = "";
+	clearTimeout(loadTimer);
+	loadedTarget = "";
+	loadNotice = null;
+	setPageLoading(false);
 	hideChallenge();
 	updateAddress("");
 	updateTitle("");
@@ -196,11 +272,12 @@ async function launch(rawInput, { fromHistory = false } = {}) {
 			throw new Error("The service worker did not take control. Reload the page and try again.");
 		}
 		try {
-			await ensureTransport();
+			// A fresh Wisp connection each time avoids stale sockets after the
+			// phone sleeps or switches between Wi-Fi and mobile data.
+			await ensureTransport(true);
 		} catch (transportErr) {
-			// One fresh Wisp connection often fixes a dropped or refused socket.
 			await new Promise((done) => setTimeout(done, 300));
-			await ensureTransport();
+			await ensureTransport(true);
 		}
 
 		const target = new URL(search(input, searchTemplate())).href;
@@ -211,8 +288,11 @@ async function launch(rawInput, { fromHistory = false } = {}) {
 		}
 		currentTarget = target;
 		dismissedChallengeFor = null;
+		loadNotice = null;
 		hideChallenge();
+		setPageLoading(true);
 		showSession(target);
+		armLoadWatchdog(target);
 		frame.go(target);
 	} catch (err) {
 		showStartPage();
@@ -269,6 +349,11 @@ iframe.addEventListener("load", () => {
 		updateTitle(actual);
 		updateNav();
 	}
+	clearTimeout(loadTimer);
+	setPageLoading(false);
+	loadedTarget = currentTarget;
+	const loaded = currentTarget;
+	setTimeout(() => checkBlankPage(loaded), 2500);
 	checkChallenge();
 	setTimeout(checkChallenge, 1200);
 	setTimeout(checkChallenge, 3000);
@@ -473,6 +558,8 @@ if (navigator.serviceWorker) {
 function hideChallenge() {
 	challengeBar.hidden = true;
 	challengeText.textContent = "";
+	challengeRetry.hidden = true;
+	loadNotice = null;
 }
 
 function inspectChallenge() {
@@ -569,10 +656,19 @@ function checkChallenge() {
 	}
 	const detected = inspectChallenge();
 	if (!detected) {
-		hideChallenge();
+		if (loadNotice && loadNotice.target === currentTarget) {
+			challengeBar.dataset.challengeType = "load";
+			challengeText.textContent = loadNotice.message;
+			challengeRetry.hidden = false;
+			challengeBar.hidden = false;
+		} else {
+			hideChallenge();
+		}
 		return;
 	}
+	loadNotice = null;
 	challengeBar.dataset.challengeType = detected.type;
+	challengeRetry.hidden = true;
 	challengeText.textContent = detected.message;
 	challengeBar.hidden = false;
 }
@@ -580,6 +676,13 @@ function checkChallenge() {
 challengeDismiss.addEventListener("click", () => {
 	dismissedChallengeFor = currentTarget;
 	hideChallenge();
+});
+
+challengeRetry.addEventListener("click", () => {
+	if (!currentTarget) return;
+	retriedTarget = "";
+	hideChallenge();
+	launch(currentTarget, { fromHistory: true });
 });
 
 challengeCopy.addEventListener("click", async () => {
