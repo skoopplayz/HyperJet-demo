@@ -30,6 +30,21 @@ const scramjetCore = typeof self.$hyperjetRequire === "function" ? self.$hyperje
 
 const edge = HJ.features.edgeCache ? new HyperJetEdgeCache(HJ.cache) : null;
 
+// Active fallback tier reported by the shell. Tier 2 uses the stock Scramjet
+// rewrite path only (no worker rewrite, no binary fast path, no edge cache).
+let runtimeTier = 1;
+
+// Developer tools telemetry: network and rewrite events go to the shell over a
+// BroadcastChannel. The drawer listens; nothing else is affected.
+const devChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel("hyperjet-devtools") : null;
+
+function devEmit(payload) {
+	if (!devChannel) return;
+	try {
+		devChannel.postMessage(payload);
+	} catch {}
+}
+
 const BINARY_DESTINATIONS = new Set(["image", "font", "audio", "video", "track"]);
 // Audio and video are streamed straight through and never stored in the edge cache,
 // so playback starts fast and large segments do not fill the phone storage.
@@ -116,7 +131,12 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("message", (event) => {
 	const data = event.data;
-	if (!data || typeof data.type !== "string" || !data.type.startsWith("hyperjet:")) return;
+	if (!data || typeof data !== "object" || typeof data.type !== "string") return;
+	if (data.type === "hyperjet:tier") {
+		runtimeTier = data.tier === 2 || data.tier === 3 ? data.tier : 1;
+		return;
+	}
+	if (!data.type.startsWith("hyperjet:")) return;
 	if (data.type === "hyperjet:claim") {
 		event.waitUntil(self.clients.claim().catch(() => {}));
 		return;
@@ -164,8 +184,45 @@ function alternateHttpPageRequest(event, ctx) {
 	}
 }
 
+// Tell the shell that a proxied request failed so it can show the branded
+// HyperJet error page and start the tier fallback countdown.
+async function notifyFetchError(url, err) {
+	try {
+		const reason = String((err && (err.message || err)) || "request failed");
+		const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+		for (const client of clients) {
+			try {
+				client.postMessage({ type: "hyperjet:fetch-error", url, reason, tier: runtimeTier });
+			} catch {}
+		}
+	} catch {}
+}
+
+function emitNetwork(request, ctx, response, started, failure) {
+	if (!devChannel) return;
+	const headers = response ? response.headers : null;
+	const path = headers?.get("X-HyperJet-Path") || (failure ? "error" : "scramjet");
+	const cache = headers?.get("X-HyperJet-Cache") || (runtimeTier === 2 ? "disabled" : "");
+	devEmit({
+		type: "network",
+		ts: Date.now(),
+		method: request.method,
+		url: request.url,
+		target: ctx ? ctx.targetUrl : request.url,
+		destination: (ctx && ctx.destination) || request.destination || "",
+		tier: runtimeTier,
+		status: response ? response.status : 0,
+		path: path.toLowerCase(),
+		cache: cache.toLowerCase(),
+		ms: Math.round(performance.now() - started),
+		error: failure ? String(failure.message || failure) : "",
+	});
+}
+
 async function handleRequest(event) {
 	const request = event.request;
+	const started = performance.now();
+	let ctx = null;
 	try {
 		await scramjet.loadConfig();
 		if (!scramjet.config) return fetch(request);
@@ -175,7 +232,7 @@ async function handleRequest(event) {
 		if (request.url === wasmUrl && request.destination !== "script") return fetch(request);
 		if (!scramjet.route(event)) return fetch(request);
 
-		const ctx = parseProxyRequest(request);
+		ctx = parseProxyRequest(request);
 		if (!ctx) return scramjet.fetch(event);
 
 		const produce = async () => {
@@ -216,6 +273,7 @@ async function handleRequest(event) {
 					return await fetch(fallback);
 				}
 			}
+			emitNetwork(request, ctx, response, started, null);
 			return response;
 		} catch (err) {
 			if (ctx.destination !== "document" || !isTlsNameError(err)) throw err;
@@ -225,9 +283,13 @@ async function handleRequest(event) {
 			return await fetch(fallback);
 		}
 	} catch (err) {
+		emitNetwork(request, ctx, null, started, err);
 		console.warn("[hyperjet] request failed:", request.url, err?.message || err);
 		const prefix = scramjet.config?.prefix || HJ.proxy.prefix;
-		if (request.url.startsWith(location.origin + prefix)) return Response.error();
+		if (request.url.startsWith(location.origin + prefix)) {
+			notifyFetchError(request.url, err);
+			return Response.error();
+		}
 		// Never let an engine error break the static shell or compatibility UI.
 		try {
 			return await fetch(request);
@@ -338,7 +400,7 @@ function parseProxyRequest(request) {
 }
 
 function planRequest(request, ctx) {
-	if (!edge || request.method !== "GET") return null;
+	if (!edge || runtimeTier === 2 || request.method !== "GET") return null;
 	if (request.headers.has("range")) return null;
 	if (request.cache === "no-store") return null;
 	const bypassLookup = request.cache === "reload" || request.cache === "no-cache";
@@ -373,7 +435,7 @@ function planRequest(request, ctx) {
 async function produceResponse(event, ctx) {
 	const request = event.request;
 
-	if (HJ.features.workerRewrites && ctx.destination === "script" && request.method === "GET") {
+	if (runtimeTier !== 2 && HJ.features.workerRewrites && ctx.destination === "script" && request.method === "GET") {
 		try {
 			return await fetchScriptWithWorker(event, ctx);
 		} catch (err) {
@@ -382,7 +444,7 @@ async function produceResponse(event, ctx) {
 		}
 	}
 
-	if (HJ.features.binaryFastPath && BINARY_DESTINATIONS.has(ctx.destination) && request.method === "GET") {
+	if (runtimeTier !== 2 && HJ.features.binaryFastPath && BINARY_DESTINATIONS.has(ctx.destination) && request.method === "GET") {
 		try {
 			return await fetchBinaryFast(event, ctx);
 		} catch (err) {
@@ -636,6 +698,7 @@ async function fetchScriptWithWorker(event, ctx) {
 	}
 
 	const bytes = await response.body.arrayBuffer();
+	const rewriteStarted = performance.now();
 	const rewritten = await rewriteInPage({
 		bytes,
 		url: finalUrl.href,
@@ -645,6 +708,20 @@ async function fetchScriptWithWorker(event, ctx) {
 	});
 	if (typeof rewritten !== "string" && !(rewritten instanceof ArrayBuffer)) {
 		throw new Error("rewriter returned an unexpected type");
+	}
+	if (devChannel) {
+		const decoder = new TextDecoder();
+		const preview = (text) => text.slice(0, 7000);
+		devEmit({
+			type: "rewrite",
+			ts: Date.now(),
+			url: finalUrl.href,
+			host: finalUrl.host,
+			ms: Math.round(performance.now() - rewriteStarted),
+			bytes: bytes.byteLength,
+			raw: preview(decoder.decode(bytes.slice(0, 7000))),
+			rewritten: preview(typeof rewritten === "string" ? rewritten : decoder.decode(new Uint8Array(rewritten).slice(0, 7000))),
+		});
 	}
 
 	const outHeaders = buildResponseHeaders(response.rawHeaders, { rewritten: true });
