@@ -5,6 +5,9 @@
 
 	const MAX_ITEMS = 8;
 	const DEBOUNCE_MS = 160;
+	const VPN_STORAGE_KEY = "hyperjet:vpn:config";
+	const VPN_NAME_KEY = "hyperjet:vpn:name";
+	let savedVpnPromptShown = false;
 	const egressState = {
 		profile: "direct",
 		label: "Direct egress",
@@ -336,6 +339,7 @@
 			endpoint.hidden = bits.length === 0;
 			endpoint.textContent = bits.join(" · ");
 		}
+		renderVpnControls();
 	}
 
 	function isVpnLike(status) {
@@ -344,6 +348,187 @@
 			status.profile === "warp" ||
 			status.profile === "mullvad"
 		);
+	}
+
+	function readSavedVpn() {
+		try {
+			const config = localStorage.getItem(VPN_STORAGE_KEY) || "";
+			if (!config.trim()) return null;
+			return {
+				config,
+				name: localStorage.getItem(VPN_NAME_KEY) || "",
+			};
+		} catch {
+			return null;
+		}
+	}
+
+	function setVpnStatus(message, kind) {
+		const status = document.getElementById("vpn-form-status");
+		if (!status) return;
+		status.textContent = message || "";
+		if (kind) status.dataset.kind = kind;
+		else delete status.dataset.kind;
+	}
+
+	function setVpnBusy(busy) {
+		const apply = document.getElementById("vpn-apply");
+		const disconnect = document.getElementById("vpn-disconnect");
+		const fileInput = document.getElementById("vpn-config-file");
+		const nameInput = document.getElementById("vpn-config-name");
+		const remember = document.getElementById("vpn-config-remember");
+		if (apply) apply.disabled = busy;
+		if (disconnect) disconnect.disabled = busy;
+		if (fileInput) fileInput.disabled = busy;
+		if (nameInput) nameInput.disabled = busy;
+		if (remember) remember.disabled = busy;
+		const disclosure = document.getElementById("vpn-disclosure");
+		if (disclosure) disclosure.dataset.busy = busy ? "true" : "false";
+	}
+
+	function renderVpnControls() {
+		const active = Boolean(egressState.custom);
+		const disconnect = document.getElementById("vpn-disconnect");
+		if (disconnect) disconnect.hidden = !active;
+		const hint = document.getElementById("vpn-disclosure-hint");
+		if (hint) {
+			hint.textContent = active
+				? `${egressState.label || "Custom VPN"} connected — tap to change`
+				: "Add a WireGuard config";
+		}
+		if (egressState.loaded && !active && !savedVpnPromptShown && readSavedVpn()) {
+			savedVpnPromptShown = true;
+			setVpnStatus("Saved VPN config found. Press Connect to use it.", "info");
+		}
+	}
+
+	function restoreSavedVpn() {
+		const input = document.getElementById("vpn-config-input");
+		const nameInput = document.getElementById("vpn-config-name");
+		const remember = document.getElementById("vpn-config-remember");
+		const saved = readSavedVpn();
+		if (!saved) return;
+		if (input && !input.value) input.value = saved.config;
+		if (nameInput && !nameInput.value) nameInput.value = saved.name;
+		if (remember) remember.checked = true;
+	}
+
+	function rememberVpn(config, name, enabled) {
+		try {
+			if (enabled) {
+				localStorage.setItem(VPN_STORAGE_KEY, config);
+				localStorage.setItem(VPN_NAME_KEY, name || "");
+			} else {
+				localStorage.removeItem(VPN_STORAGE_KEY);
+				localStorage.removeItem(VPN_NAME_KEY);
+			}
+		} catch {}
+	}
+
+	function wireVpnForm() {
+		const apply = document.getElementById("vpn-apply");
+		const disconnect = document.getElementById("vpn-disconnect");
+		const input = document.getElementById("vpn-config-input");
+		const nameInput = document.getElementById("vpn-config-name");
+		const remember = document.getElementById("vpn-config-remember");
+		const fileInput = document.getElementById("vpn-config-file");
+		const fileLabel = document.getElementById("vpn-file-label");
+		if (!apply || !input) return;
+
+		restoreSavedVpn();
+
+		if (fileInput) {
+			fileInput.addEventListener("change", async () => {
+				const file = fileInput.files && fileInput.files[0];
+				if (!file) return;
+				if (file.size > 20000) {
+					setVpnStatus("That file is too large. WireGuard configs are only a few kilobytes.", "error");
+					fileInput.value = "";
+					return;
+				}
+				try {
+					const text = await file.text();
+					input.value = text.trim();
+					if (nameInput && !nameInput.value.trim()) {
+						nameInput.value = file.name.replace(/\.(conf|txt)$/i, "").slice(0, 40);
+					}
+					if (fileLabel) fileLabel.textContent = file.name;
+					setVpnStatus("Config loaded from file. Press Connect to use it.", "info");
+				} catch {
+					setVpnStatus("Could not read that file.", "error");
+				}
+				fileInput.value = "";
+			});
+		}
+
+		apply.addEventListener("click", async () => {
+			const config = input.value.trim();
+			if (!config) {
+				setVpnStatus("Paste a WireGuard config first, or choose a .conf file.", "error");
+				input.focus();
+				return;
+			}
+			if (!/\[Interface\]/i.test(config) || !/\[Peer\]/i.test(config)) {
+				setVpnStatus("This does not look like a WireGuard config. It needs [Interface] and [Peer] sections.", "error");
+				return;
+			}
+			if (!/(^|\n)\s*Endpoint\s*=/i.test(config)) {
+				setVpnStatus("The config needs a Peer Endpoint line, for example Endpoint = vpn.example.com:51820.", "error");
+				return;
+			}
+			const name = nameInput ? nameInput.value.trim() : "";
+			setVpnBusy(true);
+			setVpnStatus("Connecting your VPN… This can take a few seconds.", "info");
+			try {
+				const response = await fetch("/api/vpn", {
+					method: "POST",
+					headers: { "Content-Type": "application/json", Accept: "application/json" },
+					body: JSON.stringify({ config, name }),
+				});
+				let data = null;
+				try {
+					data = await response.json();
+				} catch {}
+				if (!response.ok) {
+					if (response.status === 404 || response.status === 405) {
+						throw new Error("VPN setup is not available on this server.");
+					}
+					throw new Error(data?.error || `Could not connect VPN (HTTP ${response.status}).`);
+				}
+				const savedEnabled = remember ? remember.checked : false;
+				rememberVpn(config, name, savedEnabled);
+				savedVpnPromptShown = true;
+				await refreshEgress();
+				setVpnStatus(`Connected to ${data?.egress?.label || egressState.label || "your VPN"}.`, "success");
+			} catch (err) {
+				setVpnStatus(err?.message || "Could not connect VPN.", "error");
+			} finally {
+				setVpnBusy(false);
+			}
+		});
+
+		if (disconnect) {
+			disconnect.addEventListener("click", async () => {
+				setVpnBusy(true);
+				setVpnStatus("Disconnecting VPN…", "info");
+				try {
+					const response = await fetch("/api/vpn", { method: "DELETE", headers: { Accept: "application/json" } });
+					let data = null;
+					try {
+						data = await response.json();
+					} catch {}
+					if (!response.ok) {
+						throw new Error(data?.error || `Could not disconnect VPN (HTTP ${response.status}).`);
+					}
+					await refreshEgress();
+					setVpnStatus("Disconnected. Traffic now uses the server default.", "success");
+				} catch (err) {
+					setVpnStatus(err?.message || "Could not disconnect VPN.", "error");
+				} finally {
+					setVpnBusy(false);
+				}
+			});
+		}
 	}
 
 	let egressController = null;
@@ -399,6 +584,7 @@
 				refreshEgress();
 			});
 		}
+		wireVpnForm();
 		refreshEgress();
 		window.setInterval(() => {
 			if (!document.hidden) refreshEgress();

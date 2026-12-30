@@ -58,6 +58,7 @@ if [ -n "${WIREPROXY_CONFIG:-}" ]; then
 	echo "[hyperjet] starting wireproxy for ${HYPERJET_VPN_LABEL:-VPN} on 127.0.0.1:${HYPERJET_VPN_PORT:-25344}"
 	wireproxy -c "$WIREPROXY_CONFIG" -s >"$RUNTIME_DIR/wireproxy.log" 2>&1 &
 	VPN_PID=$!
+	echo "$VPN_PID" > "$RUNTIME_DIR/wireproxy.pid"
 	i=0
 	while [ "$i" -lt 75 ]; do
 		if ! kill -0 "$VPN_PID" 2>/dev/null; then
@@ -88,12 +89,24 @@ echo "[hyperjet] starting web shell on 127.0.0.1:18080"
 PORT=18080 HYPERJET_QUIET=1 node /srv/hyperjet/src/index.js &
 WEB_PID=$!
 
-echo "[hyperjet] starting epoxy-server on 127.0.0.1:4000"
-RUST_LOG="${RUST_LOG:-info}" epoxy-server /etc/hyperjet/epoxy.toml &
-EPOXY_PID=$!
-
+# epoxy-server is started and restarted by api-server.mjs so a VPN config
+# added in Settings can switch egress without restarting the container.
 wait_http "http://127.0.0.1:18080/healthz" "web shell" || exit 1
 wait_http "http://127.0.0.1:18081/api/egress" "suggestions API" || exit 1
+
+i=0
+while [ "$i" -lt 60 ]; do
+	if node -e 'const net=require("net");const s=net.connect({host:"127.0.0.1",port:4000});s.once("connect",()=>{s.destroy();process.exit(0)});s.once("error",()=>process.exit(1));setTimeout(()=>process.exit(1),400);' >/dev/null 2>&1; then
+		break
+	fi
+	i=$((i + 1))
+	sleep 0.5
+done
+if [ "$i" -ge 60 ]; then
+	echo "[hyperjet] epoxy-server did not open port 4000" >&2
+	exit 1
+fi
+echo "[hyperjet] epoxy-server is ready on 127.0.0.1:4000"
 
 echo "[hyperjet] starting Caddy on 0.0.0.0:$PORT"
 caddy run --config /etc/hyperjet/Caddyfile --adapter caddyfile &
