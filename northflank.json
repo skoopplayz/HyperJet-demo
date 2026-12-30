@@ -1,0 +1,137 @@
+{
+	"apiVersion": "v1.2",
+	"arguments": {
+		"PROJECT_NAME": "HyperJet Demo",
+		"SERVICE_PLAN": "nf-compute-100-1",
+		"VPN_PROFILE": "direct",
+		"MULLVAD_WG_CONF_B64": "",
+		"WARP_LICENSE_KEY": "",
+		"SOCKS5_URL": "",
+		"HEALTH_PATH": "/healthz",
+		"HEALTH_PORT": "10000",
+		"HEALTH_SUCCESS_THRESHOLD": "1"
+	},
+	"spec": {
+		"kind": "Workflow",
+		"spec": {
+			"type": "sequential",
+			"steps": [
+				{
+					"kind": "Project",
+					"ref": "project",
+					"spec": {
+						"name": "${args.PROJECT_NAME}",
+						"description": "HyperJet demo deployed from the Northflank GitOps template",
+						"color": "#0B57D0",
+						"region": "europe-west",
+						"networking": {
+							"allowedIngressProjects": []
+						}
+					}
+				},
+				{
+					"kind": "Workflow",
+					"spec": {
+						"type": "sequential",
+						"context": {
+							"projectId": "${refs.project.id}"
+						},
+						"steps": [
+							{
+								"kind": "CombinedService",
+								"ref": "hyperjetDemo",
+								"spec": {
+									"name": "hyperjet-demo",
+									"description": "HyperJet demo with Caddy, Wisp proxy, DuckDuckGo suggestions and optional WARP or Mullvad VPN profiles.",
+									"deployment": {
+										"instances": 1,
+										"storage": {
+											"ephemeralStorage": {
+												"storageSize": 1024
+											},
+											"shmSize": 64
+										},
+										"docker": {
+											"configType": "default"
+										}
+									},
+									"runtimeEnvironment": {
+										"PORT": "10000",
+										"HYPERJET_DEMO": "1",
+										"RUST_LOG": "info",
+										"VPN_PROFILE": "${args.VPN_PROFILE}",
+										"MULLVAD_WG_CONF_B64": "${args.MULLVAD_WG_CONF_B64}",
+										"WARP_LICENSE_KEY": "${args.WARP_LICENSE_KEY}",
+										"SOCKS5_URL": "${args.SOCKS5_URL}"
+									},
+									"runtimeFiles": {},
+									"buildArguments": {},
+									"buildFiles": {},
+									"billing": {
+										"deploymentPlan": "${args.SERVICE_PLAN}",
+										"buildPlan": "nf-compute-400-16"
+									},
+									"vcsData": {
+										"projectType": "github",
+										"accountLogin": "skoopplayz",
+										"projectUrl": "https://github.com/skoopplayz/HyperJet-demo",
+										"projectBranch": "main"
+									},
+									"ports": [
+										{
+											"internalPort": 10000,
+											"protocol": "HTTP",
+											"name": "web",
+											"public": true,
+											"security": {
+												"policies": [],
+												"credentials": []
+											}
+										}
+									],
+									"healthChecks": [
+										{
+											"protocol": "HTTP",
+											"type": "readinessProbe",
+											"port": "${args.HEALTH_PORT}",
+											"path": "${args.HEALTH_PATH}",
+											"initialDelaySeconds": 10,
+											"periodSeconds": 15,
+											"timeoutSeconds": 3,
+											"failureThreshold": 4,
+											"successThreshold": "${args.HEALTH_SUCCESS_THRESHOLD}"
+										},
+										{
+											"protocol": "HTTP",
+											"type": "livenessProbe",
+											"port": "${args.HEALTH_PORT}",
+											"path": "${args.HEALTH_PATH}",
+											"initialDelaySeconds": 30,
+											"periodSeconds": 30,
+											"timeoutSeconds": 3,
+											"failureThreshold": 3,
+											"successThreshold": "${args.HEALTH_SUCCESS_THRESHOLD}"
+										}
+									],
+									"buildSettings": {
+										"dockerfile": {
+											"buildEngine": "buildkit",
+											"dockerWorkDir": "/",
+											"dockerFilePath": "/Northflank.Dockerfile"
+										}
+									},
+									"disabledCI": false,
+									"buildConfiguration": {
+										"pathIgnoreRules": [],
+										"isAllowList": false,
+										"ciIgnoreFlagsEnabled": false
+									}
+								}
+							}
+						]
+					}
+				}
+			]
+		}
+	}
+}

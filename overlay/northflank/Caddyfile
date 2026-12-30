@@ -1,0 +1,42 @@
+# Caddy front door for the HyperJet Northflank demo.
+#
+# Northflank terminates TLS on its public HTTP port and forwards plain HTTP to
+# $PORT (default 10000). Inside the container:
+#   /api/*    -> suggestions + egress status Node service (18081)
+#   /wisp/*   -> epoxy-server Rust Wisp backend (4000)
+#   everything else -> Node web shell (18080)
+#   /healthz  -> 200 ok for the Northflank readiness/liveness probes
+
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:{$PORT:10000} {
+	encode zstd gzip
+
+	header {
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+		Cross-Origin-Resource-Policy "same-origin"
+		Origin-Agent-Cluster "?1"
+		-Server
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:18081
+	}
+
+	handle /wisp/* {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:18080
+	}
+}
