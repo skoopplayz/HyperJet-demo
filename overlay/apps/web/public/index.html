@@ -116,6 +116,7 @@
 					<span class="material-icons-round challenge-icon" aria-hidden="true">warning</span>
 					<span id="challenge-text" class="challenge-text"></span>
 					<div class="challenge-actions">
+						<button type="button" id="challenge-retry" class="bar-button primary" hidden>Try again</button>
 						<a id="challenge-compat" class="bar-button primary" href="/compat/" target="_blank" rel="noopener">Open Compatibility Mode</a>
 						<button type="button" id="challenge-copy" class="bar-button">Copy link</button>
 						<button type="button" id="challenge-dismiss" class="bar-button">Dismiss</button>
@@ -182,6 +183,7 @@
 			</main>
 
 			<section id="session-shell" class="session-shell" hidden aria-label="Browser viewport">
+				<div id="page-progress" class="page-progress" role="progressbar" aria-label="Loading page" hidden><span></span></div>
 				<iframe id="sj-frame" class="session-frame" title="HyperJet browser view"></iframe>
 			</section>
 
