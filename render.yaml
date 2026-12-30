@@ -1,0 +1,28 @@
+# Render Blueprint for the HyperJet Material UI demo.
+#
+# Deploy from the Render dashboard: New > Blueprint > select this repository.
+# Or create a Web Service manually with:
+#   Runtime: Docker
+#   Dockerfile Path: ./Render.Dockerfile
+#   Health Check Path: /healthz
+#
+# The service runs one Docker container:
+#   Caddy (public $PORT) -> Node web shell + Rust epoxy-server.
+# Traffic uses direct Render egress unless SOCKS5_URL is set in the dashboard.
+
+services:
+  - type: web
+    name: hyperjet-demo
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./Render.Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: HYPERJET_DEMO
+        value: "1"
+      - key: RUST_LOG
+        value: info

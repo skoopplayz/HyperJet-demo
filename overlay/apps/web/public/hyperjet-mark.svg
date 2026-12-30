@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="HyperJet">
+	<defs>
+		<linearGradient id="m-bg" x1="0" y1="0" x2="1" y2="1">
+			<stop offset="0" stop-color="#2b8cff" />
+			<stop offset="1" stop-color="#082c7c" />
+		</linearGradient>
+	</defs>
+	<rect width="64" height="64" rx="18" fill="url(#m-bg)" />
+	<g fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round">
+		<circle cx="45" cy="19" r="10" opacity="0.9" />
+		<ellipse cx="45" cy="19" rx="4.5" ry="10" opacity="0.9" />
+		<path d="M35 19h20" opacity="0.9" />
+	</g>
+	<path d="M10 45 L38 25 L28 42 L21 37 Z" fill="#ffffff" />
+	<path d="M21 37 L38 25 L29 45 Z" fill="#bfe2ff" />
+</svg>
