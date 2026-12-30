@@ -8,7 +8,7 @@
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 		<link
-			href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0&display=block"
+			href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Text:wght@400;500;700&family=Material+Icons+Round&display=swap"
 			rel="stylesheet"
 		/>
 		<script>
@@ -41,6 +41,7 @@
 		<script src="/search.js" defer></script>
 		<script src="/register-sw.js" defer></script>
 		<script src="/index.js" defer></script>
+		<script src="/hyperjet-ui.js" defer></script>
 		<script src="/prefetch.js" defer></script>
 	</head>
 
@@ -50,43 +51,57 @@
 				<div class="chrome-row">
 					<nav class="nav-group" aria-label="Browser navigation">
 						<button type="button" id="nav-back" class="icon-button nav-button" title="Back" aria-label="Back" disabled>
-							<span class="material-symbols-rounded" aria-hidden="true">arrow_back</span>
+							<span class="material-icons-round" aria-hidden="true">arrow_back</span>
 						</button>
 						<button type="button" id="nav-forward" class="icon-button nav-button" title="Forward" aria-label="Forward" disabled>
-							<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+							<span class="material-icons-round" aria-hidden="true">arrow_forward</span>
 						</button>
 						<button type="button" id="nav-reload" class="icon-button nav-button" title="Reload" aria-label="Reload" disabled>
-							<span class="material-symbols-rounded" aria-hidden="true">refresh</span>
+							<span class="material-icons-round" aria-hidden="true">refresh</span>
 						</button>
 						<button type="button" id="nav-home" class="icon-button nav-button" title="Start page" aria-label="Start page">
-							<span class="material-symbols-rounded" aria-hidden="true">home</span>
+							<span class="material-icons-round" aria-hidden="true">home</span>
 						</button>
 					</nav>
 
-					<form id="sj-form" class="address-form" autocomplete="off">
-						<span class="address-icon" aria-hidden="true">
-							<span class="material-symbols-rounded">search</span>
-						</span>
-						<label class="sr-only" for="sj-address">Address or search query</label>
-						<input id="sj-address" type="text" placeholder="Search or enter address" spellcheck="false" />
-						<button type="submit" class="address-go" title="Go" aria-label="Go">
-							<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
-						</button>
-					</form>
+					<div class="address-wrap">
+						<form id="sj-form" class="address-form" autocomplete="off">
+							<span class="address-icon" aria-hidden="true">
+								<span class="material-icons-round">search</span>
+							</span>
+							<label class="sr-only" for="sj-address">Address or search query</label>
+							<input
+								id="sj-address"
+								type="text"
+								placeholder="Search with DuckDuckGo or enter address"
+								spellcheck="false"
+								autocapitalize="off"
+								autocorrect="off"
+								role="combobox"
+								aria-autocomplete="list"
+								aria-expanded="false"
+								aria-controls="browser-suggestions"
+							/>
+							<button type="submit" class="address-go" title="Go" aria-label="Go">
+								<span class="material-icons-round" aria-hidden="true">arrow_forward</span>
+							</button>
+						</form>
+						<div id="browser-suggestions" class="suggestions" role="listbox" aria-label="Search suggestions" hidden></div>
+					</div>
 
 					<div class="chrome-actions">
 						<button type="button" id="theme-toggle" class="icon-button" title="Toggle dark mode" aria-label="Toggle dark mode">
-							<span class="material-symbols-rounded icon-moon" aria-hidden="true">dark_mode</span>
-							<span class="material-symbols-rounded icon-sun" aria-hidden="true">light_mode</span>
+							<span class="material-icons-round icon-moon" aria-hidden="true">dark_mode</span>
+							<span class="material-icons-round icon-sun" aria-hidden="true">light_mode</span>
 						</button>
 						<button type="button" id="settings-button" class="icon-button" title="Settings" aria-label="Open settings">
-							<span class="material-symbols-rounded" aria-hidden="true">tune</span>
+							<span class="material-icons-round" aria-hidden="true">tune</span>
 						</button>
 					</div>
 				</div>
 
 				<div id="challenge-bar" class="challenge-bar" role="status" hidden>
-					<span class="material-symbols-rounded challenge-icon" aria-hidden="true">warning</span>
+					<span class="material-icons-round challenge-icon" aria-hidden="true">warning</span>
 					<span id="challenge-text" class="challenge-text"></span>
 					<a id="challenge-compat" class="bar-button primary" href="/compat/" target="_blank" rel="noopener">Open Compatibility Mode</a>
 					<button type="button" id="challenge-copy" class="bar-button">Copy link</button>
@@ -95,19 +110,56 @@
 			</header>
 
 			<main id="start-page" class="start-page">
-				<div class="start-inner">
-					<img src="/hyperjet-logo.png" alt="HyperJet — a fast &amp; friendly web proxy" class="start-logo" />
+				<div class="start-backdrop" aria-hidden="true">
+					<div class="start-glow start-glow-a"></div>
+					<div class="start-glow start-glow-b"></div>
+					<div class="start-glow start-glow-c"></div>
+				</div>
 
-					<form id="start-form" class="start-search" autocomplete="off">
-						<span class="address-icon" aria-hidden="true">
-							<span class="material-symbols-rounded">search</span>
-						</span>
-						<label class="sr-only" for="start-address">Search or enter a web address</label>
-						<input id="start-address" type="text" placeholder="Search with DuckDuckGo or type a URL" spellcheck="false" />
-						<button type="submit" title="Search" aria-label="Search">
-							<span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+				<div class="start-inner">
+					<div class="logo-wrap">
+						<img src="/hyperjet-logo.png" alt="HyperJet — a fast &amp; friendly web proxy" class="start-logo" />
+					</div>
+
+					<div class="start-search-wrap">
+						<form id="start-form" class="start-search" autocomplete="off">
+							<span class="address-icon" aria-hidden="true">
+								<span class="material-icons-round">search</span>
+							</span>
+							<label class="sr-only" for="start-address">Search or enter a web address</label>
+							<input
+								id="start-address"
+								type="text"
+								placeholder="Search with DuckDuckGo or type a URL"
+								spellcheck="false"
+								autocapitalize="off"
+								autocorrect="off"
+								role="combobox"
+								aria-autocomplete="list"
+								aria-expanded="false"
+								aria-controls="start-suggestions"
+							/>
+							<button type="submit" title="Search" aria-label="Search">
+								<span class="material-icons-round" aria-hidden="true">arrow_forward</span>
+							</button>
+						</form>
+						<div id="start-suggestions" class="suggestions" role="listbox" aria-label="Search suggestions" hidden></div>
+					</div>
+
+					<div class="start-chips" aria-label="Connection details">
+						<button type="button" id="egress-chip" class="assist-chip" title="Open network settings" hidden>
+							<span class="material-icons-round" id="egress-chip-icon" aria-hidden="true">public</span>
+							<span id="egress-chip-text">Direct egress</span>
 						</button>
-					</form>
+						<span class="info-chip">
+							<span class="material-icons-round" aria-hidden="true">bolt</span>
+							<span>Fast Wisp proxy</span>
+						</span>
+						<span class="info-chip">
+							<span class="material-icons-round" aria-hidden="true">lock</span>
+							<span>Encrypted transport</span>
+						</span>
+					</div>
 
 					<p id="sj-error" class="error" role="alert"></p>
 					<pre id="sj-error-code" class="error-code"></pre>
@@ -121,11 +173,41 @@
 			<div id="settings-backdrop" class="settings-backdrop" hidden></div>
 			<aside id="settings-panel" class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings" hidden>
 				<div class="panel-header">
-					<h2>Settings</h2>
+					<div>
+						<p class="panel-eyebrow">HyperJet</p>
+						<h2>Settings</h2>
+					</div>
 					<button type="button" id="settings-close" class="icon-button panel-close" aria-label="Close settings" title="Close settings">
-						<span class="material-symbols-rounded" aria-hidden="true">close</span>
+						<span class="material-icons-round" aria-hidden="true">close</span>
 					</button>
 				</div>
+
+				<section class="settings-section">
+					<h3>Network profile</h3>
+					<div class="profile-card">
+						<div class="profile-icon">
+							<span class="material-icons-round" id="vpn-icon" aria-hidden="true">public</span>
+						</div>
+						<div class="profile-body">
+							<div class="profile-head">
+								<p class="profile-name" id="vpn-name">Checking network…</p>
+								<span class="status-pill" id="vpn-badge" hidden>Active</span>
+							</div>
+							<p class="profile-detail" id="vpn-detail">Loading the active egress profile from the server.</p>
+							<p class="profile-endpoint" id="vpn-endpoint" hidden></p>
+						</div>
+					</div>
+					<div class="profile-help">
+						<p class="settings-note">
+							<span class="material-icons-round inline-icon" aria-hidden="true">cloud</span>
+							<b>Cloudflare WARP:</b> set <code>VPN_PROFILE=warp</code>. wgcf registers and connects automatically.
+						</p>
+						<p class="settings-note">
+							<span class="material-icons-round inline-icon" aria-hidden="true">lock</span>
+							<b>Mullvad:</b> set <code>VPN_PROFILE=mullvad</code> and add <code>MULLVAD_WG_CONF_B64</code>.
+						</p>
+					</div>
+				</section>
 
 				<section class="settings-section">
 					<h3>Appearance</h3>
@@ -142,7 +224,10 @@
 					<h3>Search</h3>
 					<label class="settings-label" for="search-engine">Default search engine</label>
 					<select id="search-engine" class="settings-select"></select>
-					<p class="settings-note">Used when you type words instead of a web address.</p>
+					<p class="settings-note">
+						Used when you type words instead of a web address. Suggestions come from DuckDuckGo and are fetched
+						server-side through your active egress.
+					</p>
 				</section>
 
 				<section class="settings-section">
@@ -151,10 +236,10 @@
 						<p id="cache-stats" class="settings-note">Open settings to load cache status.</p>
 						<div class="button-row">
 							<button type="button" id="cache-refresh" class="panel-button tonal">
-								<span class="material-symbols-rounded" aria-hidden="true">refresh</span>Refresh
+								<span class="material-icons-round" aria-hidden="true">refresh</span>Refresh
 							</button>
 							<button type="button" id="cache-clear" class="panel-button outlined">
-								<span class="material-symbols-rounded" aria-hidden="true">delete</span>Clear
+								<span class="material-icons-round" aria-hidden="true">delete</span>Clear
 							</button>
 						</div>
 					</div>
@@ -170,11 +255,11 @@
 						SOCKS5 proxy.
 					</p>
 					<p class="settings-note">
-						<b>HyperJet on Render</b> runs only the proxy shell with direct egress. It cannot run the
-						compatibility desktop.
+						<b>HyperJet on Northflank</b> runs the proxy shell with optional WARP or Mullvad egress. It cannot
+						run the compatibility desktop.
 					</p>
 					<a id="settings-compat-link" class="panel-button primary" href="/compat/" target="_blank" rel="noopener">
-						<span class="material-symbols-rounded" aria-hidden="true">open_in_new</span>Open Compatibility Mode
+						<span class="material-icons-round" aria-hidden="true">open_in_new</span>Open Compatibility Mode
 					</a>
 				</section>
 
@@ -182,7 +267,10 @@
 					<h3>Status</h3>
 					<p id="settings-isolation" class="settings-note">Isolation: checking</p>
 					<p class="settings-note">Rewriter workers: <span id="settings-workers">3</span></p>
-					<p class="settings-note">IP masking: traffic leaves through your SOCKS5 exit IP when configured; otherwise it uses the host IP directly.</p>
+					<p class="settings-note">
+						IP masking: traffic leaves through the active WARP, Mullvad, or SOCKS5 egress when configured;
+						otherwise it uses the host IP directly.
+					</p>
 				</section>
 			</aside>
 		</div>

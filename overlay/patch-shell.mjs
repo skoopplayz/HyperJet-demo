@@ -4,7 +4,7 @@
 //
 // 1. Remove the top-left brand icon code, because the demo top bar starts
 //    with browser navigation buttons and has no HyperJet icon on the left.
-// 2. Keep the Material Symbols icon when the Compatibility Mode link text
+// 2. Keep the Material Icons Round icon when the Compatibility Mode link text
 //    is rendered from config.js.
 
 import fs from "node:fs";
@@ -40,7 +40,7 @@ const newCompat = [
 	"\tsettingsCompatLink.href = url;",
 	'\tsettingsCompatLink.textContent = "";',
 	'\tconst compatIcon = document.createElement("span");',
-	'\tcompatIcon.className = "material-symbols-rounded";',
+	'\tcompatIcon.className = "material-icons-round";',
 	'\tcompatIcon.setAttribute("aria-hidden", "true");',
 	'\tcompatIcon.textContent = "open_in_new";',
 	'\tsettingsCompatLink.append(compatIcon, " ", label);',
