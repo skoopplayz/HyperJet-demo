@@ -91,8 +91,9 @@ COPY overlay/northflank/Caddyfile /etc/hyperjet/Caddyfile
 COPY overlay/northflank/ /etc/hyperjet/northflank/
 COPY overlay/northflank/start.sh /usr/local/bin/hyperjet-start
 RUN chmod +x /usr/local/bin/hyperjet-start /etc/hyperjet/northflank/start.sh \
+	&& chmod 644 /etc/hyperjet/Caddyfile /etc/hyperjet/epoxy.toml \
 	&& mkdir -p /etc/hyperjet/vpn \
-	&& chown -R node:node /etc/hyperjet/northflank
+	&& chown -R node:node /etc/hyperjet
 
 ENV NODE_ENV=production
 ENV HOME=/tmp

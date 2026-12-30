@@ -269,7 +269,8 @@ async function fetchThroughSocks5(url, timeoutMs) {
 				tunnel.destroy();
 				secure.destroy();
 				if (response.status < 200 || response.status >= 300) {
-					throw new Error(`DuckDuckGo returned HTTP ${response.status}`);
+					reject(new Error(`DuckDuckGo returned HTTP ${response.status}`));
+					return;
 				}
 				resolve(response.body.toString("utf8"));
 			} catch (err) {
