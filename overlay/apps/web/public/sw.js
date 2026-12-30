@@ -34,6 +34,8 @@ const BINARY_DESTINATIONS = new Set(["image", "font", "audio", "video", "track"]
 // Audio and video are streamed straight through and never stored in the edge cache,
 // so playback starts fast and large segments do not fill the phone storage.
 const STREAM_DESTINATIONS = new Set(["audio", "video", "track"]);
+// Transient upstream statuses that are retried for plain GET requests.
+const RETRY_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 // Headers from the target that must never reach the browser. Same intent as
 // Scramjet's SEC_HEADERS plus hop-by-hop and origin-policy headers that would
@@ -177,13 +179,28 @@ async function handleRequest(event) {
 		if (!ctx) return scramjet.fetch(event);
 
 		const produce = async () => {
-			try {
-				return await produceResponse(event, ctx);
-			} catch (err) {
-				if (request.method !== "GET") throw err;
-				await new Promise((done) => setTimeout(done, 250));
-				return await produceResponse(event, ctx);
+			let lastError = null;
+			for (let attempt = 0; attempt < 3; attempt++) {
+				try {
+					const response = await produceResponse(event, ctx);
+					// Sites and upstream transports sometimes answer once with a
+					// transient 429 or 5xx. Retry briefly before giving the browser
+					// an error page.
+					if (attempt < 2 && request.method === "GET" && RETRY_STATUSES.has(response.status)) {
+						try {
+							await response.body?.cancel();
+						} catch {}
+						await new Promise((done) => setTimeout(done, attempt === 0 ? 350 : 900));
+						continue;
+					}
+					return response;
+				} catch (err) {
+					lastError = err;
+					if (request.method !== "GET" || attempt === 2) throw err;
+					await new Promise((done) => setTimeout(done, attempt === 0 ? 250 : 700));
+				}
 			}
+			throw lastError || new Error("HyperJet request failed");
 		};
 		const plan = planRequest(request, ctx);
 		try {
