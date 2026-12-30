@@ -31,10 +31,10 @@ summary,
 }
 
 .start-logo {
-	width: min(400px, 84vw);
-	max-width: 400px;
+	width: min(300px, 68vw);
+	max-width: 300px;
 	height: auto;
-	max-height: 240px;
+	max-height: 190px;
 	filter: drop-shadow(0 8px 18px rgba(11, 87, 208, 0.16));
 }
 
@@ -495,7 +495,7 @@ summary,
 	}
 
 	.start-logo {
-		width: min(300px, 80vw);
+		width: min(236px, 66vw);
 	}
 
 	.start-search {
@@ -586,7 +586,7 @@ summary,
 	}
 
 	.start-logo {
-		width: min(260px, 74vw);
+		width: min(208px, 62vw);
 	}
 
 	.logo-wrap {
