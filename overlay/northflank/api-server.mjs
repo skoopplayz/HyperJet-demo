@@ -2,25 +2,43 @@
 // Small HyperJet API process for the Northflank demo:
 //   GET /api/egress   active VPN/egress profile status
 //   GET /api/suggest  DuckDuckGo suggestions fetched through the active egress
+//   GET/POST/DELETE /api/vpn  status and live WireGuard config from Settings
 //
 // When SOCKS5_URL is set (an external SOCKS5 proxy or the local wireproxy
 // started for WARP/Mullvad), suggestion requests use a small built-in SOCKS5
 // client and send the DuckDuckGo hostname to the proxy unresolved. Otherwise
 // they use Node's fetch from the same container as the proxy traffic.
+// The API process also starts and restarts epoxy-server so a VPN added in
+// Settings can switch the Wisp egress without restarting the container.
 
 import http from "node:http";
 import net from "node:net";
 import tls from "node:tls";
 import fs from "node:fs";
+import path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
 
 const HOST = process.env.API_HOST || "127.0.0.1";
 const PORT = Number.parseInt(process.env.API_PORT || "18081", 10);
-const STATUS_FILE = process.env.HYPERJET_EGRESS_FILE || "/tmp/hyperjet/egress.json";
+const RUNTIME_DIR = process.env.HYPERJET_RUNTIME_DIR || "/tmp/hyperjet";
+const STATUS_FILE = process.env.HYPERJET_EGRESS_FILE || path.join(RUNTIME_DIR, "egress.json");
 const SOCKS5_RAW = (process.env.SOCKS5_URL || "").trim();
 const MAX_SUGGESTIONS = 8;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const CACHE_MAX = 250;
 const FETCH_TIMEOUT_MS = 4500;
+
+const STATE_DIR = process.env.VPN_STATE_DIR || path.join(RUNTIME_DIR, "vpn");
+const VPN_PORT = Number.parseInt(process.env.VPN_SOCKS_PORT || "25344", 10);
+const WIREPROXY_BIN = process.env.WIREPROXY_BIN || "wireproxy";
+const EPOXY_BIN = process.env.EPOXY_BIN || "epoxy-server";
+const EPOXY_CONFIG = process.env.EPOXY_CONFIG || "/etc/hyperjet/epoxy.toml";
+const EPOXY_PORT = Number.parseInt(process.env.EPOXY_PORT || "4000", 10);
+const WIREPROXY_PID_FILE = path.join(RUNTIME_DIR, "wireproxy.pid");
+const WIREPROXY_ENV_CONFIG = path.join(STATE_DIR, "wireproxy.conf");
+const WIREPROXY_CUSTOM_CONFIG = path.join(STATE_DIR, "user-wireproxy.conf");
+const CUSTOM_VPN_MARKER = path.join(STATE_DIR, "user-vpn.json");
+const MAX_VPN_CONFIG_BYTES = 20000;
 
 const cache = new Map();
 
@@ -42,7 +60,9 @@ function parseSocks5(raw) {
 	};
 }
 
-const socks = parseSocks5(SOCKS5_RAW);
+const baseSocks = parseSocks5(SOCKS5_RAW);
+let activeSocks = baseSocks;
+let vpnState = { active: false, name: "", label: "" };
 
 async function openSocks5Tunnel(proxy, targetHost, targetPort, timeoutMs) {
 	return new Promise((resolve, reject) => {
@@ -227,8 +247,8 @@ function readHttpResponse(socket) {
 	});
 }
 
-async function fetchThroughSocks5(url, timeoutMs) {
-	const tunnel = await openSocks5Tunnel(socks, url.hostname, Number(url.port || 443), timeoutMs);
+async function fetchThroughSocks5(proxy, url, timeoutMs) {
+	const tunnel = await openSocks5Tunnel(proxy, url.hostname, Number(url.port || 443), timeoutMs);
 	return new Promise((resolve, reject) => {
 		const secure = tls.connect({
 			socket: tunnel,
@@ -321,7 +341,10 @@ async function getSuggestions(query) {
 	const url = new URL("https://duckduckgo.com/ac/");
 	url.searchParams.set("q", query);
 	url.searchParams.set("type", "list");
-	const body = socks ? await fetchThroughSocks5(url, FETCH_TIMEOUT_MS) : await fetchDirect(url, FETCH_TIMEOUT_MS);
+	const proxy = activeSocks;
+	const body = proxy
+		? await fetchThroughSocks5(proxy, url, FETCH_TIMEOUT_MS)
+		: await fetchDirect(url, FETCH_TIMEOUT_MS);
 	const suggestions = parseSuggestions(body, query);
 	if (cache.size >= CACHE_MAX) {
 		const oldestKey = cache.keys().next().value;
@@ -343,23 +366,443 @@ function sendJson(res, status, payload, extraHeaders = {}) {
 	res.end(body);
 }
 
-function readEgressStatus() {
+function readStatusFile() {
 	try {
 		return JSON.parse(fs.readFileSync(STATUS_FILE, "utf8"));
 	} catch {
-		return {
-			profile: socks ? "socks5" : "direct",
-			label: socks ? "SOCKS5 proxy" : "Direct egress",
-			transport: socks ? "socks5" : "direct",
-			ready: true,
-			detail: "",
-		};
+		return null;
 	}
+}
+
+function fallbackBaseStatus() {
+	return {
+		profile: baseSocks ? "socks5" : "direct",
+		label: baseSocks ? "SOCKS5 proxy" : "Direct egress",
+		transport: baseSocks ? "socks5" : "direct",
+		ready: true,
+		socks5: baseSocks ? `${baseSocks.host}:${baseSocks.port}` : null,
+		endpoint: null,
+		detail: baseSocks
+			? "Traffic exits through the configured SOCKS5 proxy."
+			: "Traffic uses the container network directly.",
+	};
+}
+
+const baseStatus = readStatusFile() || fallbackBaseStatus();
+try {
+	const marker = JSON.parse(fs.readFileSync(CUSTOM_VPN_MARKER, "utf8"));
+	if (marker && marker.active) {
+		vpnState = { active: true, name: marker.name || "", label: marker.label || "Custom VPN" };
+		activeSocks = parseSocks5(`socks5://127.0.0.1:${VPN_PORT}`);
+	}
+} catch {}
+
+function readEgressStatus() {
+	const stored = readStatusFile();
+	const base = stored || baseStatus;
+	return {
+		...base,
+		custom: Boolean(vpnState.active),
+		configurable: true,
+	};
+}
+
+function writeEgressStatus(status) {
+	fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+	fs.writeFileSync(STATUS_FILE, JSON.stringify(status, null, 2) + "\n", { mode: 0o644 });
+}
+
+function sleep(ms) {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isPortOpen(port, host = "127.0.0.1", timeoutMs = 400) {
+	return new Promise((resolve) => {
+		const socket = net.connect({ host, port });
+		let settled = false;
+		const finish = (value) => {
+			if (settled) return;
+			settled = true;
+			socket.destroy();
+			resolve(value);
+		};
+		socket.once("connect", () => finish(true));
+		socket.once("error", () => finish(false));
+		setTimeout(() => finish(false), timeoutMs);
+	});
+}
+
+async function waitForPort(port, timeoutMs, label) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (await isPortOpen(port)) return true;
+		await sleep(150);
+	}
+	throw new Error(`${label} did not open port ${port} within ${Math.round(timeoutMs / 1000)}s`);
+}
+
+async function waitForPortClosed(port, timeoutMs) {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (!(await isPortOpen(port))) return true;
+		await sleep(120);
+	}
+	return false;
+}
+
+function isPidAlive(pid) {
+	if (!Number.isInteger(pid) || pid <= 1) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function readWireproxyPid() {
+	try {
+		const raw = fs.readFileSync(WIREPROXY_PID_FILE, "utf8").trim();
+		const pid = Number.parseInt(raw, 10);
+		return Number.isInteger(pid) ? pid : null;
+	} catch {
+		return null;
+	}
+}
+
+async function stopWireproxy() {
+	const pid = readWireproxyPid();
+	if (pid && isPidAlive(pid)) {
+		try {
+			process.kill(pid, "SIGTERM");
+		} catch {}
+		const deadline = Date.now() + 2000;
+		while (Date.now() < deadline && isPidAlive(pid)) await sleep(100);
+		if (isPidAlive(pid)) {
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {}
+		}
+	}
+	try {
+		fs.rmSync(WIREPROXY_PID_FILE, { force: true });
+	} catch {}
+}
+
+async function startWireproxy(configPath) {
+	await stopWireproxy();
+	await waitForPortClosed(VPN_PORT, 3000);
+	const logPath = path.join(RUNTIME_DIR, "wireproxy.log");
+	const logFd = fs.openSync(logPath, "a");
+	const child = spawn(WIREPROXY_BIN, ["-c", configPath, "-s"], {
+		detached: true,
+		stdio: ["ignore", logFd, logFd],
+	});
+	let exitCode = null;
+	child.once("exit", (code) => {
+		exitCode = code === null ? -1 : code;
+	});
+	child.once("error", (err) => {
+		exitCode = -1;
+		console.error("[hyperjet-api] wireproxy spawn failed:", err.message);
+	});
+	child.unref();
+	if (child.pid) fs.writeFileSync(WIREPROXY_PID_FILE, String(child.pid), { mode: 0o600 });
+	const readLogTail = () => {
+		try {
+			return fs.readFileSync(logPath, "utf8").trim().slice(-600);
+		} catch {
+			return "";
+		}
+	};
+	try {
+		await waitForPort(VPN_PORT, 12000, "wireproxy");
+	} catch (err) {
+		if (exitCode !== null || !isPidAlive(child.pid)) {
+			await stopWireproxy();
+			throw new Error(`wireproxy exited (code ${exitCode}). ${readLogTail()}`);
+		}
+		await stopWireproxy();
+		throw err;
+	}
+	await sleep(200);
+	if (exitCode !== null || !isPidAlive(child.pid)) {
+		await stopWireproxy();
+		throw new Error(`wireproxy exited (code ${exitCode}). ${readLogTail()}`);
+	}
+	try {
+		fs.closeSync(logFd);
+	} catch {}
+}
+
+let epoxyProc = null;
+
+function startEpoxy(socksUrl) {
+	const env = { ...process.env, RUST_LOG: process.env.RUST_LOG || "info" };
+	if (socksUrl) env.SOCKS5_URL = socksUrl;
+	else delete env.SOCKS5_URL;
+	try {
+		epoxyProc = spawn(EPOXY_BIN, [EPOXY_CONFIG], { env, stdio: "inherit" });
+		epoxyProc.on("error", (err) => {
+			console.error("[hyperjet-api] epoxy-server failed to start:", err.message);
+		});
+		epoxyProc.on("exit", (code, signal) => {
+			if (epoxyProc && !epoxyProc.expectedExit) {
+				console.error(`[hyperjet-api] epoxy-server exited (code ${code}, signal ${signal || "none"})`);
+			}
+		});
+	} catch (err) {
+		console.error("[hyperjet-api] epoxy-server failed to start:", err.message);
+	}
+}
+
+async function restartEpoxy(socksUrl) {
+	const old = epoxyProc;
+	epoxyProc = null;
+	if (old && old.exitCode === null) {
+		old.expectedExit = true;
+		try {
+			old.kill("SIGTERM");
+		} catch {}
+		const deadline = Date.now() + 3000;
+		while (Date.now() < deadline && old.exitCode === null) await sleep(100);
+		if (old.exitCode === null) {
+			try {
+				old.kill("SIGKILL");
+			} catch {}
+		}
+	}
+	const closed = await waitForPortClosed(EPOXY_PORT, 4000);
+	if (!closed) console.warn("[hyperjet-api] epoxy port is still busy after stop; starting a new process anyway");
+	startEpoxy(socksUrl);
+	try {
+		await waitForPort(EPOXY_PORT, 12000, "epoxy-server");
+	} catch (err) {
+		console.warn("[hyperjet-api] " + err.message);
+	}
+}
+
+function badRequest(message) {
+	const err = new Error(message);
+	err.statusCode = 400;
+	return err;
+}
+
+function normalizeWireGuardConfig(raw, label) {
+	const allowedInterface = new Set(["PrivateKey", "Address", "DNS", "MTU", "ListenPort"]);
+	const allowedPeer = new Set(["PublicKey", "PresharedKey", "AllowedIPs", "Endpoint", "PersistentKeepalive"]);
+	const sections = { interface: new Map(), peer: new Map() };
+	let current = null;
+	let sawPeer = false;
+	const add = (map, key, value) => {
+		value = value.trim();
+		if (!value) return;
+		if (map.has(key)) map.set(key, map.get(key) + ", " + value);
+		else map.set(key, value);
+	};
+	for (const rawLine of String(raw).split(/\r?\n/)) {
+		const line = rawLine.trim();
+		if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+		if (/^\[.+\]$/.test(line)) {
+			const name = line.slice(1, -1).trim().toLowerCase();
+			if (name === "interface") current = sections.interface;
+			else if (name === "peer") {
+				current = sawPeer ? null : sections.peer;
+				sawPeer = true;
+			} else current = null;
+			continue;
+		}
+		if (!current) continue;
+		const eq = line.indexOf("=");
+		if (eq < 0) continue;
+		const key = line.slice(0, eq).trim();
+		let value = line.slice(eq + 1).trim();
+		const hash = value.search(/\s[#;]/);
+		if (hash >= 0) value = value.slice(0, hash).trim();
+		if (current === sections.interface && allowedInterface.has(key)) add(current, key, value);
+		if (current === sections.peer && allowedPeer.has(key)) add(current, key, value);
+	}
+	for (const key of ["PrivateKey", "Address"]) {
+		if (!sections.interface.get(key)) throw badRequest(`The ${label} WireGuard config is missing Interface.${key}.`);
+	}
+	for (const key of ["PublicKey", "Endpoint"]) {
+		if (!sections.peer.get(key)) throw badRequest(`The ${label} WireGuard config is missing Peer.${key}.`);
+	}
+	if (!sections.peer.get("AllowedIPs")) sections.peer.set("AllowedIPs", "0.0.0.0/0, ::/0");
+	if (!sections.peer.get("PersistentKeepalive")) sections.peer.set("PersistentKeepalive", "25");
+	const order = {
+		interface: ["PrivateKey", "Address", "DNS", "MTU", "ListenPort"],
+		peer: ["PublicKey", "PresharedKey", "AllowedIPs", "Endpoint", "PersistentKeepalive"],
+	};
+	const lines = ["# Generated by HyperJet from the VPN config added in Settings"];
+	for (const [section, title] of [
+		["interface", "Interface"],
+		["peer", "Peer"],
+	]) {
+		lines.push(`[${title}]`);
+		for (const key of order[section]) {
+			const value = sections[section].get(key);
+			if (value) lines.push(`${key} = ${value}`);
+		}
+		lines.push("");
+	}
+	let endpoint = "";
+	const endpointMatch = lines.join("\n").match(/^Endpoint\s*=\s*(.+)$/m);
+	if (endpointMatch) {
+		const value = endpointMatch[1].trim();
+		if (value.startsWith("[")) endpoint = value.slice(0, value.indexOf("]") + 1);
+		else endpoint = value.split(":")[0];
+	}
+	return { normalized: lines.join("\n"), endpoint };
+}
+
+async function applyCustomVpn(rawConfig, requestedName) {
+	const content = String(rawConfig || "").trim();
+	if (!content) throw badRequest("Paste a WireGuard config first.");
+	if (Buffer.byteLength(content, "utf8") > MAX_VPN_CONFIG_BYTES) throw badRequest("The VPN config is too large.");
+	if (!/\[Interface\]/i.test(content) || !/\[Peer\]/i.test(content)) {
+		throw badRequest("This does not look like a WireGuard config. It needs [Interface] and [Peer] sections.");
+	}
+	const label = String(requestedName || "").trim().slice(0, 40) || "Custom VPN";
+	const { normalized, endpoint } = normalizeWireGuardConfig(content, label);
+	const wireproxyConfig = normalized + "\n[Socks5]\nBindAddress = 127.0.0.1:" + VPN_PORT + "\n";
+	fs.mkdirSync(STATE_DIR, { recursive: true });
+	fs.writeFileSync(WIREPROXY_CUSTOM_CONFIG, wireproxyConfig, { mode: 0o600 });
+	const test = spawnSync(WIREPROXY_BIN, ["-n", "-c", WIREPROXY_CUSTOM_CONFIG], { encoding: "utf8" });
+	if (test.error) throw new Error("wireproxy is not runnable: " + test.error.message);
+	if (test.status !== 0) {
+		const detail = [test.stdout, test.stderr].filter(Boolean).join("\n").trim().slice(-600);
+		throw badRequest("wireproxy rejected this config. " + detail);
+	}
+	await startWireproxy(WIREPROXY_CUSTOM_CONFIG);
+	const socksUrl = `socks5://127.0.0.1:${VPN_PORT}`;
+	activeSocks = parseSocks5(socksUrl);
+	vpnState = { active: true, name: label, label };
+	const status = {
+		profile: "custom",
+		label,
+		transport: "wireguard",
+		ready: true,
+		socks5: `127.0.0.1:${VPN_PORT}`,
+		endpoint: endpoint || null,
+		detail: `${label} WireGuard tunnel handles proxy traffic and DuckDuckGo suggestions. Wireproxy supports TCP only; UDP is not carried by this profile.`,
+		custom: true,
+		updatedAt: new Date().toISOString(),
+	};
+	writeEgressStatus(status);
+	fs.writeFileSync(CUSTOM_VPN_MARKER, JSON.stringify({ active: true, name: label, label }), { mode: 0o600 });
+	try {
+		await restartEpoxy(socksUrl);
+	} catch (err) {
+		console.warn("[hyperjet-api] could not restart epoxy-server for the custom VPN:", err.message);
+	}
+	return readEgressStatus();
+}
+
+async function clearCustomVpn() {
+	await stopWireproxy();
+	vpnState = { active: false, name: "", label: "" };
+	activeSocks = baseSocks;
+	try {
+		fs.rmSync(CUSTOM_VPN_MARKER, { force: true });
+		fs.rmSync(WIREPROXY_CUSTOM_CONFIG, { force: true });
+	} catch {}
+	const base = baseStatus || fallbackBaseStatus();
+	let restoredSocksUrl = SOCKS5_RAW;
+	if (base.transport === "wireguard") {
+		if (fs.existsSync(WIREPROXY_ENV_CONFIG)) {
+			try {
+				await startWireproxy(WIREPROXY_ENV_CONFIG);
+				restoredSocksUrl = `socks5://127.0.0.1:${VPN_PORT}`;
+			} catch (err) {
+				console.warn("[hyperjet-api] could not restore the server VPN profile:", err.message);
+			}
+		} else {
+			console.warn("[hyperjet-api] server VPN config file is missing; using direct egress");
+			restoredSocksUrl = "";
+		}
+	}
+	const restored = { ...base, updatedAt: new Date().toISOString() };
+	delete restored.configurable;
+	delete restored.custom;
+	writeEgressStatus(restored);
+	try {
+		await restartEpoxy(restoredSocksUrl);
+	} catch (err) {
+		console.warn("[hyperjet-api] could not restore epoxy-server egress:", err.message);
+	}
+	return readEgressStatus();
+}
+
+let vpnQueue = Promise.resolve();
+function runVpnOp(fn) {
+	const next = vpnQueue.then(fn, fn);
+	vpnQueue = next.catch(() => {});
+	return next;
+}
+
+function readJsonBody(req, limit = 65536) {
+	return new Promise((resolve, reject) => {
+		let raw = "";
+		let size = 0;
+		req.on("data", (chunk) => {
+			size += chunk.length;
+			if (size > limit) {
+				const err = new Error("Request body is too large.");
+				err.statusCode = 413;
+				reject(err);
+				req.destroy();
+				return;
+			}
+			raw += chunk;
+		});
+		req.on("end", () => {
+			try {
+				resolve(raw ? JSON.parse(raw) : {});
+			} catch {
+				const err = new Error("Invalid JSON body.");
+				err.statusCode = 400;
+				reject(err);
+			}
+		});
+		req.on("error", reject);
+	});
 }
 
 const server = http.createServer(async (req, res) => {
 	try {
 		const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+		if (url.pathname === "/api/vpn") {
+			if (req.method === "GET" || req.method === "HEAD") {
+				return sendJson(res, 200, {
+					configurable: true,
+					active: Boolean(vpnState.active),
+					name: vpnState.name || "",
+					egress: readEgressStatus(),
+				});
+			}
+			if (req.method === "POST") {
+				try {
+					const body = await readJsonBody(req);
+					const egress = await runVpnOp(() => applyCustomVpn(body.config, body.name));
+					return sendJson(res, 200, { ok: true, egress });
+				} catch (err) {
+					const status = err.statusCode || 400;
+					console.warn("[hyperjet-api] VPN connect failed:", err?.message || err);
+					return sendJson(res, status, { ok: false, error: err?.message || "Could not connect VPN." });
+				}
+			}
+			if (req.method === "DELETE") {
+				try {
+					const egress = await runVpnOp(() => clearCustomVpn());
+					return sendJson(res, 200, { ok: true, egress });
+				} catch (err) {
+					console.warn("[hyperjet-api] VPN disconnect failed:", err?.message || err);
+					return sendJson(res, 500, { ok: false, error: err?.message || "Could not disconnect VPN." });
+				}
+			}
+			return sendJson(res, 405, { error: "method not allowed" });
+		}
 		if (req.method !== "GET" && req.method !== "HEAD") {
 			return sendJson(res, 405, { error: "method not allowed" });
 		}
@@ -374,7 +817,7 @@ const server = http.createServer(async (req, res) => {
 				return sendJson(
 					res,
 					200,
-					{ query: raw, suggestions, source: "duckduckgo", egress: socks ? "socks5" : "direct" },
+					{ query: raw, suggestions, source: "duckduckgo", egress: activeSocks ? "socks5" : "direct" },
 					{ "Cache-Control": "public, max-age=300" }
 				);
 			} catch (err) {
@@ -390,12 +833,29 @@ const server = http.createServer(async (req, res) => {
 	}
 });
 
+fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+const initialEpoxySocks = vpnState.active ? `socks5://127.0.0.1:${VPN_PORT}` : SOCKS5_RAW;
+console.log(
+	"[hyperjet-api] starting epoxy-server with " + (initialEpoxySocks ? "SOCKS5 egress " + initialEpoxySocks : "direct egress")
+);
+startEpoxy(initialEpoxySocks);
+
 server.listen(PORT, HOST, () => {
 	console.log(
-		`[hyperjet-api] listening on http://${HOST}:${PORT} (suggestions via ${socks ? `SOCKS5 ${socks.host}:${socks.port}` : "direct egress"})`
+		`[hyperjet-api] listening on http://${HOST}:${PORT} (suggestions via ${activeSocks ? `SOCKS5 ${activeSocks.host}:${activeSocks.port}` : "direct egress"})`
 	);
 });
 
+function shutdown() {
+	if (epoxyProc && epoxyProc.exitCode === null) {
+		epoxyProc.expectedExit = true;
+		try {
+			epoxyProc.kill("SIGTERM");
+		} catch {}
+	}
+	server.close(() => process.exit(0));
+	setTimeout(() => process.exit(0), 1500).unref();
+}
 for (const signal of ["SIGINT", "SIGTERM"]) {
-	process.on(signal, () => server.close(() => process.exit(0)));
+	process.on(signal, shutdown);
 }
