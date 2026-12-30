@@ -19,9 +19,12 @@
 	# Long-lived cache for icons, the logo, and versioned engine bundles.
 	# HTML, sw.js, and API responses keep the headers set by the app.
 	@staticAssets path /favicon.ico /favicon-16.png /favicon-32.png /apple-touch-icon.png /icon-192.png /icon-512.png /hyperjet-logo.png /hyperjet-mark.svg /manifest.webmanifest
-	header @staticAssets Cache-Control "public, max-age=604800"
 	@vendorAssets path /scram/* /epoxy/* /baremux/*
-	header @vendorAssets Cache-Control "public, max-age=86400"
+	header {
+		@staticAssets Cache-Control "public, max-age=604800"
+		@vendorAssets Cache-Control "public, max-age=86400"
+		defer
+	}
 
 	header {
 		Cross-Origin-Opener-Policy "same-origin"
