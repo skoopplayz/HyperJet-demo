@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-theme-pref="system">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="theme-color" content="#f8faff" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)" />
+		<title>Compatibility Mode &amp; CAPTCHA help · HyperJet</title>
+		<link rel="icon" type="image/svg+xml" href="/hyperjet-mark.svg" />
+		<script>
+			(function () {
+				try {
+					var pref = localStorage.getItem("hyperjet:theme") || "system";
+					var dark =
+						pref === "dark" ||
+						(pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+					document.documentElement.dataset.theme = dark ? "dark" : "light";
+				} catch (err) {}
+			})();
+		</script>
+		<link rel="stylesheet" href="/index.css" />
+		<link rel="stylesheet" href="/hyperjet-demo.css" />
+	</head>
+	<body class="doc-body">
+		<main class="doc-page">
+			<header class="doc-brand">
+				<img src="/hyperjet-logo.png" alt="HyperJet — a fast &amp; friendly web proxy" class="doc-logo" width="260" height="133" />
+			</header>
+			<p class="eyebrow">Compatibility Mode</p>
+			<h1>CAPTCHA and Cloudflare help</h1>
+			<p class="lede">
+				HyperJet's normal proxy page runs inside a Service Worker sandbox. Cloudflare Turnstile, reCAPTCHA,
+				hCaptcha, and similar browser checks often fail there. HyperJet does not solve CAPTCHAs automatically.
+				Compatibility Mode opens a real Chromium desktop through your own SOCKS5 connection so you can complete
+				the check yourself.
+			</p>
+
+			<section class="doc-card">
+				<h2>What you need on a full deployment</h2>
+				<ul>
+					<li>A Linux VPS with Docker and Docker Compose.</li>
+					<li>A residential SOCKS5 proxy with a hostname and port, plus its username and password.</li>
+					<li>
+						The optional compatibility profile enabled with
+						<code>scripts/install.sh --with-compatibility</code> or
+						<code>docker compose --profile compat up -d --build</code>.
+					</li>
+					<li>UDP ports <code>52000-52100</code> open for Neko's WebRTC stream, and a public <code>PUBLIC_IP</code>.</li>
+				</ul>
+			</section>
+
+			<section class="doc-card">
+				<h2>How to use it</h2>
+				<ol>
+					<li>Open Compatibility Mode and sign in with the Neko user or admin password from <code>.env</code>.</li>
+					<li>Open the blocked site inside the remote Chromium window and finish the check yourself.</li>
+					<li>
+						Keep the remote browser open while you use that site. The challenge cookie stays in that browser.
+					</li>
+				</ol>
+			</section>
+
+			<section class="doc-card">
+				<h2>Limits</h2>
+				<ul>
+					<li>Datacenter IP addresses can still be blocked. Residential SOCKS5 gives the best chance.</li>
+					<li>CAPTCHAs are made to stop automated access. Results are never guaranteed.</li>
+					<li>Compatibility Mode needs Docker with TUN access. It cannot run inside the Northflank demo.</li>
+				</ul>
+			</section>
+
+			<p class="doc-actions"><a class="ghost-button" href="/">← Back to HyperJet</a></p>
+		</main>
+	</body>
+</html>

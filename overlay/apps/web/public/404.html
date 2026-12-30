@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="light" data-theme-pref="system">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="theme-color" content="#f8faff" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#0f1218" media="(prefers-color-scheme: dark)" />
+		<title>HyperJet · Not found</title>
+		<link rel="icon" type="image/svg+xml" href="/hyperjet-mark.svg" />
+		<script>
+			(function () {
+				try {
+					var pref = localStorage.getItem("hyperjet:theme") || "system";
+					var dark =
+						pref === "dark" ||
+						(pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+					document.documentElement.dataset.theme = dark ? "dark" : "light";
+				} catch (err) {}
+			})();
+		</script>
+		<link rel="stylesheet" href="/index.css" />
+		<link rel="stylesheet" href="/hyperjet-demo.css" />
+		<script src="/config.js"></script>
+		<script src="/register-sw.js"></script>
+		<script>
+			if ("serviceWorker" in navigator) {
+				registerSW().catch(() => {});
+			}
+		</script>
+	</head>
+	<body class="doc-body">
+		<main class="doc-page">
+			<header class="doc-brand">
+				<img src="/hyperjet-logo.png" alt="HyperJet — a fast &amp; friendly web proxy" class="doc-logo" width="260" height="133" />
+			</header>
+			<p class="eyebrow">404</p>
+			<h1>This path is not on the HyperJet edge.</h1>
+			<p class="lede">
+				The address does not match a file in this deployment. Return to the start page to open a proxied site.
+			</p>
+			<p class="doc-actions"><a class="ghost-button" href="/">← Back to HyperJet</a></p>
+		</main>
+	</body>
+</html>
