@@ -6,6 +6,7 @@
 //   - Requests outside the Scramjet prefix go straight to the network.
 //   - Binary media (image/font/audio/video/track) streams raw bytes from the
 //     encrypted Wisp transport, with no HTML/JS rewriting and no buffering.
+//   - Video, audio, and track requests are never stored in the edge cache.
 //   - Same-origin JavaScript is fetched through BareClient, rewritten by a
 //     pool of dedicated Wasm workers hosted by the HyperJet shell page, then
 //     stored in Cache API + IndexedDB if it is a fingerprinted, immutable
@@ -30,6 +31,9 @@ const scramjetCore = typeof self.$hyperjetRequire === "function" ? self.$hyperje
 const edge = HJ.features.edgeCache ? new HyperJetEdgeCache(HJ.cache) : null;
 
 const BINARY_DESTINATIONS = new Set(["image", "font", "audio", "video", "track"]);
+// Audio and video are streamed straight through and never stored in the edge cache,
+// so playback starts fast and large segments do not fill the phone storage.
+const STREAM_DESTINATIONS = new Set(["audio", "video", "track"]);
 
 // Headers from the target that must never reach the browser. Same intent as
 // Scramjet's SEC_HEADERS plus hop-by-hop and origin-policy headers that would
@@ -110,7 +114,12 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("message", (event) => {
 	const data = event.data;
-	if (!data || typeof data.type !== "string" || !data.type.startsWith("hyperjet:") || !edge) return;
+	if (!data || typeof data.type !== "string" || !data.type.startsWith("hyperjet:")) return;
+	if (data.type === "hyperjet:claim") {
+		event.waitUntil(self.clients.claim().catch(() => {}));
+		return;
+	}
+	if (!edge) return;
 	if (data.type === "hyperjet:cache-stats") {
 		event.waitUntil(
 			edge
@@ -167,7 +176,15 @@ async function handleRequest(event) {
 		const ctx = parseProxyRequest(request);
 		if (!ctx) return scramjet.fetch(event);
 
-		const produce = () => produceResponse(event, ctx);
+		const produce = async () => {
+			try {
+				return await produceResponse(event, ctx);
+			} catch (err) {
+				if (request.method !== "GET") throw err;
+				await new Promise((done) => setTimeout(done, 250));
+				return await produceResponse(event, ctx);
+			}
+		};
 		const plan = planRequest(request, ctx);
 		try {
 			const response = edge && plan ? await edge.fetchAndCache(event, plan, produce) : await produce();
@@ -308,6 +325,8 @@ function planRequest(request, ctx) {
 	if (request.headers.has("range")) return null;
 	if (request.cache === "no-store") return null;
 	const bypassLookup = request.cache === "reload" || request.cache === "no-cache";
+
+	if (STREAM_DESTINATIONS.has(ctx.destination)) return null;
 
 	if (BINARY_DESTINATIONS.has(ctx.destination)) {
 		return {
@@ -521,7 +540,7 @@ async function fetchBinaryFast(event, ctx) {
 	const outHeaders = buildResponseHeaders(response.rawHeaders, { rewritten: false });
 	outHeaders.set("X-HyperJet-Path", "binary-fast");
 
-	return new Response(noBodyStatus(response.status) ? null : response.body, {
+	return new Response(noBodyStatus(response.status) || request.method === "HEAD" ? null : response.body, {
 		status: response.status,
 		statusText: response.statusText || "",
 		headers: outHeaders,
