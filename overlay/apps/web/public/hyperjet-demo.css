@@ -655,3 +655,46 @@ summary,
 		width: min(184px, 60vw);
 	}
 }
+
+/* Mobile touch scrolling, dropdowns, and sheet gestures */
+
+.suggestions {
+	-webkit-overflow-scrolling: touch;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+}
+
+.suggestion-item {
+	min-height: 44px;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.settings-panel {
+	-webkit-overflow-scrolling: touch;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+}
+
+.settings-select,
+.settings-input,
+.vpn-textarea,
+.settings-disclosure summary {
+	touch-action: manipulation;
+}
+
+@media (max-width: 700px) {
+	.panel-grip {
+		touch-action: none;
+		cursor: grab;
+	}
+
+	.panel-header {
+		touch-action: none;
+	}
+
+	.settings-panel.swiping {
+		user-select: none;
+		-webkit-user-select: none;
+	}
+}
