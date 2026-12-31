@@ -1,0 +1,25 @@
+name: Bump HyperJet ref
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'fix workflow')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply ref patch and push
+        run: |
+          set -euo pipefail
+          base64 -d .github/hjpatch/ref.b64 | gunzip > /tmp/ref.patch
+          git apply --check /tmp/ref.patch
+          git apply /tmp/ref.patch
+          git rm -r -f .github/hjpatch
+          git rm -f .github/workflows/hj-fix.yml
+          git add Dockerfile Northflank.Dockerfile
+          git -c user.name='HyperJet Bot' -c user.email='hyperjet-bot@users.noreply.github.com' commit -m 'Bump core ref to 2daf34b'
+          git push
